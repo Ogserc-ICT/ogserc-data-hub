@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   let body: unknown;
   try { body = await req.json(); } catch { return Response.json({ error: "Body must be JSON." }, { status: 400 }); }
   const b = body as { dataset?: unknown; rows?: unknown; confirm?: unknown };
-  if (!isDataset(b.dataset) || DATASETS[b.dataset].filer !== "licensee") return Response.json({ error: "dataset must be one of FEEDER, COMMERCIAL, METERING, COMPLAINTS, GENERATION." }, { status: 400 });
+  if (!isDataset(b.dataset) || DATASETS[b.dataset].filer !== "licensee") return Response.json({ error: "dataset must be one of REGISTER, FEEDER, COMMERCIAL, METERING, COMPLAINTS, GENUNIT, GENPLANT." }, { status: 400 });
   if (!Array.isArray(b.rows) || !b.rows.length) return Response.json({ error: "rows must be a non-empty array." }, { status: 400 });
   if (b.rows.length > MAX_ROWS) return Response.json({ error: `At most ${MAX_ROWS} rows per request.` }, { status: 413 });
   const lic = await db.query.licensees.findFirst({ where: eq(schema.licensees.id, auth.licenseeId) });
