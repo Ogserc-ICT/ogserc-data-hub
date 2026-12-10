@@ -334,13 +334,14 @@ export async function commit(submissionId: string) {
       await tx.insert(schema.filings).values({ licenseeId: filer, dataset: s.dataset, period: p, submissionId: s.id, filedAt: new Date() })
         .onConflictDoUpdate({ target: [schema.filings.licenseeId, schema.filings.dataset, schema.filings.period], set: { submissionId: s.id, filedAt: new Date() } });
     }
+    const superseded: string[] = [];
     if (!s.partial) for (const oldId of new Set(prev.map((f) => f.submissionId))) {
       if (oldId === s.id) continue;
       const [{ c }] = await tx.select({ c: sql<number>`count(*)::int` }).from(schema.filings).where(eq(schema.filings.submissionId, oldId));
-      if (c === 0) await tx.update(schema.submissions).set({ status: "superseded" }).where(eq(schema.submissions.id, oldId));
+      if (c === 0) { await tx.update(schema.submissions).set({ status: "superseded" }).where(eq(schema.submissions.id, oldId)); superseded.push(oldId); }
     }
     await tx.update(schema.submissions).set({ status: "received", committedAt: new Date() }).where(eq(schema.submissions.id, s.id));
-    return { periods, rows: rows.length };
+    return { periods, rows: rows.length, superseded };
   });
 }
 

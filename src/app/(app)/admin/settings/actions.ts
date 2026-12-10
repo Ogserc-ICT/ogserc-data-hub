@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
 import { getSettings, saveSetting } from "@/lib/settings-db";
 import type { Settings } from "@/lib/settings";
+import { audit, diff } from "@/lib/audit";
 
 export type SetState = { ok?: string; error?: string };
 
@@ -22,6 +23,9 @@ export async function saveSettings(_: SetState, form: FormData): Promise<SetStat
       planEval: { ...s.planEval, approve: n("pe_approve"), approveWithConditions: n("pe_approveWithConditions"), returnForRevision: n("pe_returnForRevision"), deadlineDays: n("pe_deadlineDays"), cycleDays: n("pe_cycleDays") },
     };
     for (const [k, v] of Object.entries(next)) await saveSetting(k as keyof Settings, v, user.uid);
+    const changes = diff(Object.fromEntries(Object.keys(next).map((k) => [k, s[k as keyof Settings]])), next);
+    if (Object.keys(changes).length)
+      await audit({ action: "settings.updated", actor: user, licenseeId: null, target: { type: "settings", id: Object.keys(changes).join(",") }, summary: `Changed settings: ${Object.keys(changes).join(", ")}`, details: { changes } });
   } catch (e) { return { error: e instanceof Error ? e.message : "Could not save." }; }
   revalidatePath("/", "layout");
   return { ok: "Settings saved. Reports and monitors use the new values from now on." };

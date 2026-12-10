@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import { currentUser } from "@/lib/auth";
 import { BANDS, COMPLAINT_CATEGORIES, DATASETS, type DatasetCode, REFERRAL_STATUSES, SEGMENTS, TARIFF_CLASSES, isDataset } from "@/lib/datasets";
 import { defaultPeriod, isPeriod, periodLabel } from "@/lib/periods";
+import { audit } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
 
@@ -108,5 +109,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ dataset:
   const buf = await wb.xlsx.writeBuffer();
   const what = dataset === "ALL" ? (isGen ? "GenCo-Monthly-Return" : "Licensee-Monthly-Return") : DATASETS[dataset as DatasetCode].sheet.replace(/\s+/g, "-");
   const name = `OGSERC-${what}-${lic?.code || "template"}-${period}.xlsx`;
+  await audit({ action: "download.template", actor: user, licenseeId: lic?.id ?? null, summary: `Downloaded ${name}`, details: { dataset, period } });
   return new Response(buf as ArrayBuffer, { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${name}"`, "Cache-Control": "no-store" } });
 }

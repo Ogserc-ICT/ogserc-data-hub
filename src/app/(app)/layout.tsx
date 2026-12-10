@@ -35,7 +35,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       { href: "/forecast", label: "Load forecast", icon: "trend" },
       { href: "/commission", label: "Commission activity", icon: "clock" },
     ] } satisfies NavGroup] : []),
-    ...(user.isAdmin ? [{ label: "Admin", items: [{ href: "/admin", label: "Admin", icon: "settings" }] } satisfies NavGroup] : []),
+    ...(user.isAdmin ? [{ label: "Admin", items: [
+      { href: "/admin", label: "Admin", icon: "settings" },
+      { href: "/admin/audit", label: "Audit log", icon: "shield" },
+    ] } satisfies NavGroup] : []),
   ];
   const role = user.isCommission ? (user.isAdmin ? "Commission · Administrator" : "Commission · Reviewer") : lic?.name ?? "Licensee";
   const today = new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "Africa/Lagos" }).replace(/ /g, "-");

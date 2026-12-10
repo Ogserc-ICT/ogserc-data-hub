@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import { currentUser } from "@/lib/auth";
 import { defaultPeriod, isPeriod } from "@/lib/periods";
 import { buildSheets } from "@/lib/workbook";
+import { audit } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
 
@@ -25,5 +26,6 @@ export async function GET(req: Request) {
     if (s.headerRow > 0) ws.getCell("A1").font = { bold: true, size: 13 };
   }
   const buf = await wb.xlsx.writeBuffer();
+  await audit({ action: "download.workbook", actor: user, summary: `Downloaded the data workbook for ${period}`, details: { period } });
   return new Response(buf as ArrayBuffer, { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="OGSERC-data-${period}.xlsx"`, "Cache-Control": "no-store" } });
 }

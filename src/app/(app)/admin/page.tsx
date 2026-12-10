@@ -21,7 +21,7 @@ export default async function AdminPage() {
     <section className="view">
       <div>
         <h2>Administration</h2>
-        <p className="sub">Manage who can sign in and which licensees report to the Hub. Licensee officers only see and submit their own organisation&apos;s returns. Band floors, thresholds, targets and forecast assumptions are under <a href="/admin/settings">Settings</a>.</p>
+        <p className="sub">Manage who can sign in and which licensees report to the Hub. Licensee officers only see and submit their own organisation&apos;s returns. Band floors, thresholds, targets and forecast assumptions are under <a href="/admin/settings">Settings</a>. Every change made here, and everything else done in the Hub, is recorded in the <a href="/admin/audit">Audit log</a>.</p>
       </div>
       <div className="card">
         <h3>Users</h3>

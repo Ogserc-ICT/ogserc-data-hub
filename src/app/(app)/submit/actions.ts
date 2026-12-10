@@ -9,6 +9,8 @@ import { DATASETS } from "@/lib/datasets";
 import { parseWorkbook } from "@/lib/ingest/parsers";
 import { commit, resolveLicensee, stage } from "@/lib/ingest/commit";
 import { recentPeriods } from "@/lib/periods";
+import { audit } from "@/lib/audit";
+import type { Submission } from "@/db/schema";
 
 export type UploadState = { error?: string };
 
@@ -58,6 +60,16 @@ export async function uploadWorkbook(_: UploadState, form: FormData): Promise<Up
     }
   }
   if (!ids.length) return { error: "No data was found in the workbook." };
+  const staged = await db.select({ id: schema.submissions.id, licenseeId: schema.submissions.licenseeId, dataset: schema.submissions.dataset, periods: schema.submissions.periods, rowCount: schema.submissions.rowCount, issues: schema.submissions.issues })
+    .from(schema.submissions).where(eq(schema.submissions.uploadId, uploadId));
+  for (const x of staged) {
+    const errors = x.issues.filter((i) => i.level === "error").length;
+    await audit({
+      action: "submission.uploaded", actor: user, licenseeId: x.licenseeId, target: { type: "submission", id: x.id },
+      summary: `Uploaded ${file.name}: ${DATASETS[x.dataset].short} for ${x.periods.join(", ")}, ${x.rowCount} rows${errors ? `, ${errors} errors` : ""}`,
+      details: { fileName: file.name, fileBytes: file.size, format: parsed.format, uploadId, rows: x.rowCount, errors, warnings: x.issues.length - errors },
+    });
+  }
   redirect(`/submit/review?ids=${ids.join(",")}`);
 }
 
@@ -66,15 +78,18 @@ async function ownStaged(id: string) {
   const s = await db.query.submissions.findFirst({ where: eq(schema.submissions.id, id) });
   if (!s || s.status !== "staged") return null;
   if (!user.isCommission && (s.licenseeId !== user.lic || s.submittedById !== user.uid)) return null;
-  return s;
+  return { s, user };
 }
+
+const describe = (s: Submission) => `${DATASETS[s.dataset].short} for ${s.periods.join(", ")}${s.licenseeId ? ` from ${s.licenseeId}` : ""}`;
 
 export type ConfirmState = { error?: string; done?: string };
 
 export async function confirmSubmission(_: ConfirmState, form: FormData): Promise<ConfirmState> {
   const id = String(form.get("id") ?? "");
-  const s = await ownStaged(id);
-  if (!s) return { error: "This submission is no longer waiting for confirmation." };
+  const own = await ownStaged(id);
+  if (!own) return { error: "This submission is no longer waiting for confirmation." };
+  const { s, user } = own;
   try {
     if (s.dataset !== "REGISTER" && s.dataset !== "GENREG") {
       // File the registers staged from the same workbook first, so the return's new feeders and plants exist.
@@ -82,19 +97,27 @@ export async function confirmSubmission(_: ConfirmState, form: FormData): Promis
         ? await db.select().from(schema.submissions).where(and(eq(schema.submissions.status, "staged"), eq(schema.submissions.uploadId, s.uploadId)))
         : [];
       for (const reg of sameUpload.filter((x) => (x.dataset === "REGISTER" && x.licenseeId === s.licenseeId) || x.dataset === "GENREG"))
-        if (!reg.issues.some((i) => i.level === "error")) await commit(reg.id);
+        if (!reg.issues.some((i) => i.level === "error")) {
+          const rr = await commit(reg.id);
+          await audit({ action: "submission.filed", actor: user, licenseeId: reg.licenseeId, target: { type: "submission", id: reg.id }, summary: `Filed ${describe(reg)} (${rr.rows} rows, with return ${id.slice(0, 8)})`, details: { rows: rr.rows, periods: rr.periods, superseded: rr.superseded } });
+        }
     }
     const r = await commit(id);
+    await audit({ action: "submission.filed", actor: user, licenseeId: s.licenseeId, target: { type: "submission", id }, summary: `Filed ${describe(s)} (${r.rows} rows)`, details: { rows: r.rows, periods: r.periods, fileName: s.fileName, superseded: r.superseded } });
     revalidatePath("/", "layout");
     return { done: `Filed ${r.rows.toLocaleString("en-GB")} rows for ${r.periods.length} month${r.periods.length > 1 ? "s" : ""}.` };
   } catch (e) {
+    await audit({ action: "submission.file_failed", actor: user, licenseeId: s.licenseeId, target: { type: "submission", id }, summary: `Could not file ${describe(s)}`, details: { error: e instanceof Error ? e.message : String(e) } });
     return { error: e instanceof Error ? e.message : "The submission could not be filed." };
   }
 }
 
 export async function discardSubmission(form: FormData) {
   const id = String(form.get("id") ?? "");
-  const s = await ownStaged(id);
-  if (s) await db.update(schema.submissions).set({ status: "discarded", file: null }).where(eq(schema.submissions.id, id));
+  const own = await ownStaged(id);
+  if (own) {
+    await db.update(schema.submissions).set({ status: "discarded", file: null }).where(eq(schema.submissions.id, id));
+    await audit({ action: "submission.discarded", actor: own.user, licenseeId: own.s.licenseeId, target: { type: "submission", id }, summary: `Discarded ${describe(own.s)} without filing`, details: { fileName: own.s.fileName } });
+  }
   revalidatePath("/submit");
 }

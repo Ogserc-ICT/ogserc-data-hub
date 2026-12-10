@@ -120,6 +120,7 @@ Accepted `dataset` values: `REGISTER`, `FEEDER`, `COMMERCIAL`, `METERING`, `COMP
 | Generation calculations | `src/lib/generation.ts` |
 | Forecast calculations | `src/lib/forecast.ts` |
 | Report | `src/app/(app)/report/page.tsx` |
+| Audit log actions and labels | `src/lib/audit.ts` |
 
 ## Security and controls
 
@@ -130,6 +131,7 @@ Accepted `dataset` values: `REGISTER`, `FEEDER`, `COMMERCIAL`, `METERING`, `COMP
 - **Retired licensees.** Retiring a licensee ends its officers' sessions and stops them signing in.
 - **Separation of duties.** Whoever filed a submission cannot accept or query it; another Commission user must. Initial data loads from `npm run seed -- --import` are not attributed to any user, so the administrator can review them.
 - **Queries need a reason.** A query must say what the licensee should correct or explain.
+- **Audit log.** Everything done in the Hub is recorded in the `audit_log` table, with who did it, when, from which IP address and browser, and what changed (before and after for settings, licensees, referrals, plan evaluations, report commentary and Commission activity). It covers sign-ins (including failed and refused ones) and sign-outs, password changes and resets, users, licensees, hubs and API keys, uploads, filings, discards, reviews and bulk clears, API filings and calls with a bad key, SBT referrals, plan evaluations, report edits and approval, and downloads of workbooks, templates, original files and issue lists. Administrators read it under **Admin › Audit log** (filters, CSV export), and Commission staff see each submission's history on its page. The Hub only ever adds to the log; nothing in the app edits or deletes entries, and they are kept when the user or submission they refer to is deleted. Page views are not logged. Repeated sign-in attempts during a lockout and API calls over the bad-key limit are not logged either, so a flood cannot fill the table. Entries are kept indefinitely. Run `npm run db:push` after updating to create the table.
 - **One upload, one batch.** Every submission staged from the same uploaded workbook shares an upload ID, so confirming a return also files that workbook's own feeder register, and never one from another upload with the same file name.
 
 ## Before go-live

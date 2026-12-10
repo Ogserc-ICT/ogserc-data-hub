@@ -3,6 +3,8 @@ import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireCommission } from "@/lib/auth";
+import { audit } from "@/lib/audit";
+import { DATASETS } from "@/lib/datasets";
 
 export type ReviewState = { error?: string };
 
@@ -19,6 +21,13 @@ export async function reviewSubmission(_: ReviewState, form: FormData): Promise<
   if (act === "query" && note.length < 5) return { error: "Say what the licensee should correct or explain." };
   const status = act === "accept" ? "accepted" : act === "query" ? "queried" : "received";
   await db.update(schema.submissions).set({ status, reviewNote: act === "query" ? note : "", reviewedById: user.uid, reviewedAt: new Date() }).where(eq(schema.submissions.id, id));
+  const what = `${DATASETS[s.dataset].short} for ${s.periods.join(", ")} from ${s.licenseeId ?? "OGSERC"}`;
+  await audit({
+    action: act === "accept" ? "submission.accepted" : act === "query" ? "submission.queried" : "submission.reset",
+    actor: user, licenseeId: s.licenseeId, target: { type: "submission", id },
+    summary: act === "accept" ? `Accepted ${what}` : act === "query" ? `Queried ${what}: ${note}` : `Reset the review of ${what} to Received`,
+    details: { from: s.status, to: status, ...(act === "query" ? { note } : {}) },
+  });
   revalidatePath("/", "layout");
   return {};
 }

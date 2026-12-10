@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { DATASETS } from "@/lib/datasets";
@@ -8,6 +8,7 @@ import { periodLabel } from "@/lib/periods";
 import { IssueList } from "@/lib/IssueList";
 import { fmt } from "@/lib/ui";
 import ReviewControls from "../ReviewControls";
+import { AUDIT_ACTIONS, type AuditAction } from "@/lib/audit";
 
 export default async function SubmissionPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
@@ -20,6 +21,9 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
   const rows = s.rows as Record<string, unknown>[];
   const cols = def.columns;
   const e = s.issues.filter((i) => i.level === "error").length;
+  const history = user.isCommission
+    ? await db.select().from(schema.auditLog).where(and(eq(schema.auditLog.targetType, "submission"), eq(schema.auditLog.targetId, s.id))).orderBy(desc(schema.auditLog.at)).limit(50)
+    : [];
   return (
     <section className="view">
       <div className="card-head">
@@ -46,6 +50,27 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
         <h3>Checks{e ? "" : ""}</h3>
         <IssueList issues={s.issues} limit={20} />
       </div>
+      {user.isCommission && (
+        <div className="card">
+          <div className="card-head">
+            <h3>History</h3>
+            {user.isAdmin && <Link className="legend" href={`/admin/audit?targetType=submission&targetId=${s.id}`}>Full audit log</Link>}
+          </div>
+          {history.length ? (
+            <table className="compact">
+              <tbody>
+                {history.map((h) => (
+                  <tr key={h.id}>
+                    <td style={{ whiteSpace: "nowrap", width: 1 }}>{h.at.toLocaleString("en-GB", { timeZone: "Africa/Lagos", dateStyle: "medium", timeStyle: "short" })}</td>
+                    <td style={{ whiteSpace: "nowrap", width: 1 }}><b>{AUDIT_ACTIONS[h.action as AuditAction] ?? h.action}</b></td>
+                    <td>{h.actorName}<small style={{ display: "block", color: "var(--muted)" }}>{h.summary}</small></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <p className="sub small">No recorded activity. Submissions made before the audit log was introduced have no history here.</p>}
+        </div>
+      )}
       <div className="card">
         <h3>Rows filed</h3>
         <div className="scroll" style={{ maxHeight: "60vh", overflow: "auto" }}>

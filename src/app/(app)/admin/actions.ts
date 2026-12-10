@@ -6,6 +6,7 @@ import { db, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
 import { LICENSEE_DATASETS, type DatasetCode } from "@/lib/datasets";
 import { newKey } from "@/lib/apikey";
+import { audit, diff } from "@/lib/audit";
 import { and, isNull } from "drizzle-orm";
 import type { Role, SubmissionStatus } from "@/db/schema";
 
@@ -14,7 +15,7 @@ export type AdminState = { ok?: string; error?: string };
 const ROLES: Role[] = ["admin", "reviewer", "licensee"];
 
 export async function createUser(_: AdminState, form: FormData): Promise<AdminState> {
-  await requireAdmin();
+  const me = await requireAdmin();
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   const name = String(form.get("name") ?? "").trim();
   const role = String(form.get("role") ?? "") as Role;
@@ -33,8 +34,12 @@ export async function createUser(_: AdminState, form: FormData): Promise<AdminSt
   const exists = await db.query.users.findFirst({ where: eq(schema.users.email, email) });
   if (exists) return { error: "An account with that email already exists." };
   try {
-    await db.insert(schema.users).values({
+    const [created] = await db.insert(schema.users).values({
       email, name, role, licenseeId: role === "licensee" ? licenseeId : null, passwordHash: await bcrypt.hash(password, 12), mustChangePassword: true,
+    }).returning({ id: schema.users.id });
+    await audit({
+      action: "user.created", actor: me, target: { type: "user", id: created.id }, licenseeId: role === "licensee" ? licenseeId : null,
+      summary: `Created ${role} account for ${name} (${email})`, details: { email, name, role, licenseeId: role === "licensee" ? licenseeId : null },
     });
   } catch (e) {
     console.error("createUser failed", e);
@@ -55,8 +60,9 @@ export async function resetPassword(_: AdminState, form: FormData): Promise<Admi
     .update(schema.users)
     .set({ passwordHash: await bcrypt.hash(password, 12), mustChangePassword: true, sessionVersion: sql`${schema.users.sessionVersion} + 1` })
     .where(eq(schema.users.id, id))
-    .returning({ id: schema.users.id });
+    .returning({ id: schema.users.id, name: schema.users.name, email: schema.users.email, licenseeId: schema.users.licenseeId });
   if (!done.length) return { error: "That user no longer exists." };
+  await audit({ action: "user.password_reset", actor: me, target: { type: "user", id }, licenseeId: done[0].licenseeId, summary: `Reset the password of ${done[0].name} (${done[0].email})` });
   revalidatePath("/admin");
   return { ok: "Password reset. They will set a new one at next sign-in." };
 }
@@ -69,6 +75,7 @@ export async function toggleUser(form: FormData) {
   if (!u) return;
   // Deactivating also ends any open sessions.
   await db.update(schema.users).set({ active: !u.active, sessionVersion: sql`${schema.users.sessionVersion} + 1` }).where(eq(schema.users.id, id));
+  await audit({ action: u.active ? "user.deactivated" : "user.reactivated", actor: me, target: { type: "user", id }, licenseeId: u.licenseeId, summary: `${u.active ? "Deactivated" : "Reactivated"} ${u.name} (${u.email})` });
   revalidatePath("/admin");
 }
 
@@ -96,6 +103,10 @@ export async function deleteUser(_: AdminState, form: FormData): Promise<AdminSt
     console.error("deleteUser failed", e);
     return { error: "The account could not be deleted. Try again, or deactivate it instead." };
   }
+  await audit({
+    action: "user.deleted", actor: me, target: { type: "user", id }, licenseeId: u.licenseeId,
+    summary: `Deleted the account of ${u.name} (${u.email})`, details: { email: u.email, name: u.name, role: u.role, licenseeId: u.licenseeId },
+  });
   revalidatePath("/admin");
   return { ok: `${u.name}'s account has been deleted.` };
 }
@@ -108,13 +119,20 @@ const CLEARABLE: SubmissionStatus[] = ["received", "superseded", "staged", "acce
  * with them (ON DELETE CASCADE), so dashboards and reports no longer show that data.
  */
 export async function clearSubmissions(_: AdminState, form: FormData): Promise<AdminState> {
-  await requireAdmin();
+  const me = await requireAdmin();
   const statuses = CLEARABLE.filter((s) => form.get(`st_${s}`) === "on");
   if (!statuses.length) return { error: "Choose at least one status to clear." };
   if (String(form.get("confirm") ?? "").trim() !== "DELETE") return { error: "Type DELETE in capitals to confirm." };
   let n = 0;
   try {
-    n = (await db.delete(schema.submissions).where(inArray(schema.submissions.status, statuses)).returning({ id: schema.submissions.id })).length;
+    const gone = await db.delete(schema.submissions).where(inArray(schema.submissions.status, statuses))
+      .returning({ id: schema.submissions.id, licenseeId: schema.submissions.licenseeId, dataset: schema.submissions.dataset, periods: schema.submissions.periods, status: schema.submissions.status });
+    n = gone.length;
+    await audit({
+      action: "submission.cleared", actor: me, licenseeId: null,
+      summary: `Deleted ${n} submission${n === 1 ? "" : "s"} with status ${statuses.join(", ")}, and the data filed from them`,
+      details: { statuses, count: n, submissions: gone.slice(0, 500) },
+    });
   } catch (e) {
     console.error("clearSubmissions failed", e);
     return { error: "The submissions could not be cleared. Nothing was deleted." };
@@ -124,7 +142,7 @@ export async function clearSubmissions(_: AdminState, form: FormData): Promise<A
 }
 
 export async function saveLicensee(_: AdminState, form: FormData): Promise<AdminState> {
-  await requireAdmin();
+  const me = await requireAdmin();
   const id = String(form.get("id") ?? "").trim().toLowerCase();
   const name = String(form.get("name") ?? "").trim();
   const area = String(form.get("area") ?? "").trim();
@@ -138,25 +156,34 @@ export async function saveLicensee(_: AdminState, form: FormData): Promise<Admin
   if (!/^[A-Z0-9-]{2,12}$/.test(code)) return { error: "Licensee code: 2–12 capital letters or digits, e.g. IBEDC." };
   if (!obligations.length) return { error: "Choose at least one monthly return." };
   const v = { name, area, type, code, licenceStatus, obligations };
+  const before = await db.query.licensees.findFirst({ where: eq(schema.licensees.id, id) });
   await db.insert(schema.licensees).values({ id, ...v, sortOrder: 100 }).onConflictDoUpdate({ target: schema.licensees.id, set: v });
+  await audit(before
+    ? { action: "licensee.updated", actor: me, target: { type: "licensee", id }, licenseeId: id, summary: `Updated licensee ${code} — ${name}`, details: { changes: diff({ name: before.name, area: before.area, type: before.type, code: before.code, licenceStatus: before.licenceStatus, obligations: before.obligations }, v) } }
+    : { action: "licensee.created", actor: me, target: { type: "licensee", id }, licenseeId: id, summary: `Added licensee ${code} — ${name}`, details: v });
   revalidatePath("/", "layout");
   return { ok: `${name} saved.` };
 }
 
 export async function toggleLicensee(form: FormData) {
-  await requireAdmin();
+  const me = await requireAdmin();
   const id = String(form.get("id") ?? "");
   const l = await db.query.licensees.findFirst({ where: eq(schema.licensees.id, id) });
   if (!l) return;
   await db.update(schema.licensees).set({ active: !l.active }).where(eq(schema.licensees.id, id));
+  await audit({ action: l.active ? "licensee.retired" : "licensee.restored", actor: me, target: { type: "licensee", id }, licenseeId: id, summary: `${l.active ? "Retired" : "Restored"} licensee ${l.code} — ${l.name}` });
   revalidatePath("/", "layout");
 }
 
 export async function saveHubAliases(form: FormData) {
-  await requireAdmin();
+  const me = await requireAdmin();
   const id = String(form.get("id") ?? "");
   const aliases = String(form.get("aliases") ?? "").split(",").map((a) => a.trim()).filter(Boolean).slice(0, 20);
+  const hub = await db.query.hubs.findFirst({ where: eq(schema.hubs.id, id) });
+  if (!hub) return;
   await db.update(schema.hubs).set({ aliases }).where(eq(schema.hubs.id, id));
+  if (JSON.stringify(hub.aliases) !== JSON.stringify(aliases))
+    await audit({ action: "hub.aliases_updated", actor: me, target: { type: "hub", id }, licenseeId: hub.licenseeId, summary: `Changed other names for hub ${hub.name}`, details: { from: hub.aliases, to: aliases } });
   revalidatePath("/admin");
 }
 
@@ -168,14 +195,16 @@ export async function createApiKey(_: KeyState, form: FormData): Promise<KeyStat
   const label = String(form.get("label") ?? "").trim().slice(0, 80);
   if (!licenseeId || !label) return { error: "Choose a licensee and describe what the key is for." };
   const k = newKey();
-  await db.insert(schema.apiKeys).values({ licenseeId, label, prefix: k.prefix, keyHash: k.hash, createdById: me.uid });
+  const [row] = await db.insert(schema.apiKeys).values({ licenseeId, label, prefix: k.prefix, keyHash: k.hash, createdById: me.uid }).returning({ id: schema.apiKeys.id });
+  await audit({ action: "apikey.created", actor: me, target: { type: "apikey", id: row.id }, licenseeId, summary: `Issued API key ${k.prefix}… for ${licenseeId}: ${label}`, details: { prefix: k.prefix, label } });
   revalidatePath("/admin");
   return { key: k.key };
 }
 
 export async function revokeApiKey(form: FormData) {
-  await requireAdmin();
+  const me = await requireAdmin();
   const id = String(form.get("id") ?? "");
-  await db.update(schema.apiKeys).set({ revokedAt: new Date() }).where(and(eq(schema.apiKeys.id, id), isNull(schema.apiKeys.revokedAt)));
+  const [k] = await db.update(schema.apiKeys).set({ revokedAt: new Date() }).where(and(eq(schema.apiKeys.id, id), isNull(schema.apiKeys.revokedAt))).returning();
+  if (k) await audit({ action: "apikey.revoked", actor: me, target: { type: "apikey", id }, licenseeId: k.licenseeId, summary: `Revoked API key ${k.prefix}… (${k.label})` });
   revalidatePath("/admin");
 }

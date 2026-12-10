@@ -380,6 +380,41 @@ export const settings = pgTable("settings", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// ---------------------------------------------------------------- audit
+
+export type AuditActorType = "user" | "api" | "anonymous" | "system";
+
+/**
+ * Append-only record of everything done in the Hub: sign-ins, account and licensee changes, filings, reviews,
+ * settings, report edits, casework and downloads. The app only ever inserts here. Actor and target are stored
+ * as plain text (no foreign keys) so entries survive when the user, submission or licensee is later deleted.
+ */
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    actorType: text("actor_type").$type<AuditActorType>().notNull(),
+    actorId: text("actor_id"), // user id, or API key id
+    actorName: text("actor_name").notNull(), // name at the time, or the email tried for a failed sign-in
+    actorRole: text("actor_role"),
+    licenseeId: text("licensee_id"), // the licensee the action concerns, if any
+    action: text("action").notNull(), // e.g. "submission.accepted"; see src/lib/audit.ts
+    targetType: text("target_type"),
+    targetId: text("target_id"),
+    summary: text("summary").notNull(),
+    details: jsonb("details").$type<Record<string, unknown>>().notNull().default({}),
+    ip: text("ip"),
+    userAgent: text("user_agent"),
+  },
+  (t) => [
+    index("audit_log_at").on(t.at),
+    index("audit_log_action").on(t.action, t.at),
+    index("audit_log_actor").on(t.actorId, t.at),
+    index("audit_log_target").on(t.targetType, t.targetId),
+  ],
+);
+
 export type Licensee = typeof licensees.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Submission = typeof submissions.$inferSelect;

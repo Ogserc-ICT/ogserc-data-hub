@@ -4,6 +4,7 @@ import { apiAuth } from "@/lib/apikey";
 import { DATASETS, isDataset } from "@/lib/datasets";
 import { commit, hasErrors, stage } from "@/lib/ingest/commit";
 import { recentPeriods } from "@/lib/periods";
+import { audit } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
 const MAX_ROWS = 20000;
@@ -31,6 +32,13 @@ export async function POST(req: Request) {
   const id = await stage({ dataset: b.dataset, licenseeId: lic.id, format: "API", channel: "api", rows, parseIssues: [], userId: null, userName: `API: ${auth.keyLabel}`, periodsAllowed: recentPeriods(new Date(), 36) });
   const s = (await db.query.submissions.findFirst({ where: eq(schema.submissions.id, id) }))!;
   let status = s.status as string;
-  if (b.confirm !== false && !hasErrors(s.issues)) { await commit(id); status = "received"; }
+  let superseded: string[] = [];
+  if (b.confirm !== false && !hasErrors(s.issues)) { superseded = (await commit(id)).superseded; status = "received"; }
+  const errors = s.issues.filter((i) => i.level === "error").length;
+  await audit({
+    action: "submission.api_filed", actor: { apiKeyId: auth.keyId, keyLabel: auth.keyLabel, licenseeId: lic.id }, target: { type: "submission", id },
+    summary: `${status === "received" ? "Filed" : "Staged"} ${b.dataset} for ${s.periods.join(", ")} through the API, ${s.rowCount} rows${errors ? `, ${errors} errors` : ""}`,
+    details: { dataset: b.dataset, rows: s.rowCount, status, errors, warnings: s.issues.length - errors, superseded },
+  });
   return Response.json({ id, status, periods: s.periods, rows: s.rowCount, errors: s.issues.filter((i) => i.level === "error"), warnings: s.issues.filter((i) => i.level === "warning") }, { status: hasErrors(s.issues) ? 422 : 201 });
 }
