@@ -194,7 +194,7 @@ const sbt: Parser = {
     add(/^energy delivered$/, "deliveredMwh");
     add(/^interruptions?$/, "interruptions", "avgInterruptionHours");
     const merged = mergeRows(wide).map((r) => ({ ...r, licenseeCode }));
-    if (merged.length) out.push({ dataset: "FEEDER", format: sbt.format, rows: merged, issues: [{ level: "warning", message: "Monthly hours and technical sheets update the fields they carry; other fields keep their filed values." }], partial: true });
+    if (merged.length) out.push({ dataset: "FEEDER", format: sbt.format, rows: merged, issues: [{ level: "info", message: "Monthly hours and technical sheets update the fields they carry; other fields keep their filed values." }], partial: true });
     const refs = findSheet(b, (n) => n === "breach referrals");
     if (refs) {
       const t = readTable(refs.grid, DATASETS.REFERRALS, year);
@@ -299,7 +299,7 @@ const feederRaw: Parser = {
         }
       }
     }
-    issues.push({ level: "warning", message: `Months in this layout carry no year; read as ${year}.` });
+    issues.push({ level: "info", message: `Months in this layout carry no year; read as ${year}.` });
     return [{ dataset: "FEEDER", format: feederRaw.format, rows, issues }];
   },
 };

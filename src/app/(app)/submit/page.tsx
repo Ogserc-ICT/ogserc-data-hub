@@ -6,6 +6,7 @@ import { resolvePeriod } from "@/lib/period";
 import { DATASETS, LICENSEE_DATASETS, COMMISSION_DATASETS } from "@/lib/datasets";
 import { KNOWN_FORMATS } from "@/lib/ingest/parsers";
 import { periodLabel } from "@/lib/periods";
+import { blockingIssues } from "@/lib/issues";
 import UploadForm from "./UploadForm";
 
 export default async function SubmitPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -15,6 +16,7 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
   const staged = await db.select().from(schema.submissions)
     .where(and(eq(schema.submissions.status, "staged"), user.isCommission ? undefined : eq(schema.submissions.submittedById, user.uid)))
     .orderBy(desc(schema.submissions.createdAt)).limit(10);
+  const blocked = staged.filter((s) => blockingIssues(s.issues, !user.isCommission).length), ready = staged.filter((s) => !blocked.includes(s));
   const myLic = lics.find((l) => l.id === user.lic);
   const templateFor = user.isCommission ? lics[0]?.id : user.lic;
   const datasets = user.isCommission ? [...LICENSEE_DATASETS, ...COMMISSION_DATASETS] : (myLic?.obligations ?? LICENSEE_DATASETS);
@@ -25,10 +27,16 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
         <h2>Submit data</h2>
         <p className="sub">Upload the month&apos;s returns as an Excel workbook. Use the OGSERC templates, or upload the formats already in use (listed below). Licensee systems can also file through the API.</p>
       </div>
-      {staged.length > 0 && (
+      {blocked.length > 0 && (
+        <div className="notice err" role="alert">
+          {blocked.length} return{blocked.length > 1 ? "s have" : " has"} not been submitted because {blocked.length > 1 ? "they have" : "it has"} flags to correct or explain.{" "}
+          <Link href={`/submit/review?ids=${blocked.map((s) => s.id).join(",")}`}>See the flags</Link>
+        </div>
+      )}
+      {ready.length > 0 && (
         <div className="notice">
-          {staged.length} upload{staged.length > 1 ? "s are" : " is"} waiting for confirmation.{" "}
-          <Link href={`/submit/review?ids=${staged.map((s) => s.id).join(",")}`}>Review and confirm</Link>
+          {ready.length} return{ready.length > 1 ? "s are" : " is"} waiting for confirmation.{" "}
+          <Link href={`/submit/review?ids=${ready.map((s) => s.id).join(",")}`}>Review and confirm</Link>
         </div>
       )}
       <div className="form-grid">

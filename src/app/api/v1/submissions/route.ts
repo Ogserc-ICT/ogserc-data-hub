@@ -2,7 +2,8 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { apiAuth } from "@/lib/apikey";
 import { DATASETS, isDataset } from "@/lib/datasets";
-import { commit, hasErrors, stage } from "@/lib/ingest/commit";
+import { commit, stage } from "@/lib/ingest/commit";
+import { applyExplanations, blockingIssues, countIssues, explained, heldBack } from "@/lib/issues";
 import { recentPeriods } from "@/lib/periods";
 import { audit } from "@/lib/audit";
 
@@ -13,14 +14,16 @@ const MAX_ROWS = 20000;
  * File a return from a licensee system.
  * POST /api/v1/submissions   Authorization: Bearer ogs_…
  * { "dataset": "FEEDER", "rows": [ { "period": "2026-07", "feeder": "…", … } ], "confirm": true }
- * With confirm (the default) a return without errors is filed at once; otherwise it waits in the Hub for a person to confirm.
+ * With confirm (the default) a return without flags is filed at once; with confirm false it waits in the Hub for a person to confirm.
+ * A return with errors or warnings is not filed (422): correct every flag and send it again. A warning with an explain code
+ * may be explained instead: "explanations": { "SUPPLY_ABOVE_NOMINATION": "why the figures are correct" }.
  */
 export async function POST(req: Request) {
   const auth = await apiAuth(req);
   if (auth instanceof Response) return auth;
   let body: unknown;
   try { body = await req.json(); } catch { return Response.json({ error: "Body must be JSON." }, { status: 400 }); }
-  const b = body as { dataset?: unknown; rows?: unknown; confirm?: unknown };
+  const b = body as { dataset?: unknown; rows?: unknown; confirm?: unknown; explanations?: unknown };
   if (!isDataset(b.dataset) || DATASETS[b.dataset].filer !== "licensee") return Response.json({ error: "dataset must be one of REGISTER, FEEDER, COMMERCIAL, METERING, COMPLAINTS, GENUNIT, GENPLANT." }, { status: 400 });
   if (!Array.isArray(b.rows) || !b.rows.length) return Response.json({ error: "rows must be a non-empty array." }, { status: 400 });
   if (b.rows.length > MAX_ROWS) return Response.json({ error: `At most ${MAX_ROWS} rows per request.` }, { status: 413 });
@@ -33,12 +36,19 @@ export async function POST(req: Request) {
   const s = (await db.query.submissions.findFirst({ where: eq(schema.submissions.id, id) }))!;
   let status = s.status as string;
   let superseded: string[] = [];
-  if (b.confirm !== false && !hasErrors(s.issues)) { superseded = (await commit(id)).superseded; status = "received"; }
-  const errors = s.issues.filter((i) => i.level === "error").length;
+  const explanations = b.explanations && typeof b.explanations === "object" ? (b.explanations as Record<string, unknown>) : {};
+  const issues = applyExplanations(s.issues, explanations);
+  const blocking = blockingIssues(issues, true).length;
+  if (b.confirm !== false && !blocking) { superseded = (await commit(id, { byLicensee: true, explanations })).superseded; status = "received"; }
+  const { errors, warnings } = countIssues(s.issues);
   await audit({
     action: "submission.api_filed", actor: { apiKeyId: auth.keyId, keyLabel: auth.keyLabel, licenseeId: lic.id }, target: { type: "submission", id },
-    summary: `${status === "received" ? "Filed" : "Staged"} ${b.dataset} for ${s.periods.join(", ")} through the API, ${s.rowCount} rows${errors ? `, ${errors} errors` : ""}`,
-    details: { dataset: b.dataset, rows: s.rowCount, status, errors, warnings: s.issues.length - errors, superseded },
+    summary: `${status === "received" ? "Filed" : "Staged"} ${b.dataset} for ${s.periods.join(", ")} through the API, ${s.rowCount} rows${blocking ? `, ${heldBack(issues)}` : ""}`,
+    details: { dataset: b.dataset, rows: s.rowCount, status, errors, warnings, superseded, ...(explained(issues).length ? { explanations: Object.fromEntries(explained(issues).map((i) => [i.explain, i.explanation])) } : {}) },
   });
-  return Response.json({ id, status, periods: s.periods, rows: s.rowCount, errors: s.issues.filter((i) => i.level === "error"), warnings: s.issues.filter((i) => i.level === "warning") }, { status: hasErrors(s.issues) ? 422 : 201 });
+  const level = (l: string) => issues.filter((i) => i.level === l);
+  return Response.json({
+    id, status, ...(blocking ? { message: `Not filed: ${heldBack(issues)}. Correct every error and warning listed and send the return again. A warning with an \"explain\" code may be explained instead, under \"explanations\".` } : {}),
+    periods: s.periods, rows: s.rowCount, errors: level("error"), warnings: level("warning"), notices: level("info"),
+  }, { status: blocking ? 422 : 201 });
 }

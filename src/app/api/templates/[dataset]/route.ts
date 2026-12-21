@@ -57,9 +57,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ dataset:
       ["Submission ref.", ref], ["Prepared by", ""], ["Designation", ""], ["Date submitted", ""], ["", ""],
       ["How to complete", ""],
       ["1", "Keep the sheet names and column headings exactly as they are. Rows are pre-filled from your last return and the OGSERC register."],
-      ["2", "Enter numbers without units or thousands separators. Enter 0 where nothing occurred; leave a cell blank only where the figure is not available."],
+      ["2", "Enter numbers without units or thousands separators. Enter 0 where nothing occurred; leave a cell blank only where the figure is not available. Core fields (green headings) and required fields (blue headings) must be filled."],
       ["3", isGen ? "Unit Return: one row per generating unit. Plant Return: one row per plant." : "Feeder List: confirm or correct each feeder's unit, level, parent, band, segment and tariff class; add new feeders. Feeder Return: one row per feeder."],
-      ["4", "Upload the workbook in the OGSERC Data Hub under Submit data, or file it through the API. The Hub checks every row before you confirm."],
+      ["4", "Upload the workbook in the OGSERC Data Hub under Submit data, or file it through the API. The Hub checks every row, and a return cannot be submitted until every flag is corrected or, where the Hub allows it, explained."],
       ["5", `Returns for ${periodLabel(period)} are due by the 15th of the following month. Resubmitting the same month replaces the earlier return; every version is kept.`],
     ];
     lines.forEach(([a, b], i) => { cover.getCell(i + 1, 1).value = a; cover.getCell(i + 1, 2).value = b; });

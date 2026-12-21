@@ -27,7 +27,9 @@ Column headings, licensee codes (IBEDC, IE, EKEDP, GPDN, CCETC, OPP, NDPHC), bus
   - Feeders are matched to the register by Feeder ID, any other ID or name, or name.
   - Core-field completeness is checked against the EMPR list of core fields.
   - Cross-field checks are applied.
-  - Errors block filing; warnings are filed and reviewed.
+  - A licensee cannot submit a return until every flag (error or warning) is corrected, whether by upload or API. Flags on figures that can be true (an `explain` code in `crossChecks`, `src/lib/datasets.ts`) may be explained in writing instead; the explanation is kept with the flag and the return shows as Flagged until the Commission accepts or queries it. The Hub lists each flag with the rows affected, on screen and as a CSV. A flagged Feeder List also holds back the feeder return in the same workbook.
+  - Commission staff can file a return that has warnings (for example, where a flagged figure is confirmed as correct), but not one with errors.
+  - Notices (such as a new feeder being registered) need no correction.
 - **Partial returns:** files that carry only some fields (the SBT monthly-hours sheet, the technical-data sheets) merge into the filed figures instead of replacing them.
 
 **Monitoring**
@@ -104,6 +106,8 @@ POST /api/v1/submissions   Authorization: Bearer ogs_…
 GET  /api/v1/submissions/{id}
 GET  /api/v1/datasets
 ```
+
+A return with any error or warning is not filed: the API answers `422` and lists every flag to correct. A warning with an `explain` code may be explained instead by adding `"explanations": { "<code>": "why the figures are correct" }` to the request.
 
 Accepted `dataset` values: `REGISTER`, `FEEDER`, `COMMERCIAL`, `METERING`, `COMPLAINTS`, `GENUNIT`, `GENPLANT`. Column keys are listed on the Data standards page.
 

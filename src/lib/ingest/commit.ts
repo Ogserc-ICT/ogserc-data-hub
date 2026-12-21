@@ -5,6 +5,7 @@ import type { Feeder, Issue, Licensee } from "@/db/schema";
 import {
   COMPLAINT_CATEGORIES, DATASETS, type DatasetCode, looseKey, norm, parseBand, parseVoltage, plantKey, validateRows,
 } from "../datasets";
+import { applyExplanations, blockingIssues, flags, heldBack } from "../issues";
 import { isPeriod } from "../periods";
 import { getSettings, saveSetting } from "../settings-db";
 import type { Row } from "./parsers";
@@ -103,7 +104,7 @@ export async function stage(args: {
   if (args.licenseeId && ["FEEDER", "REGISTER", "COMMERCIAL", "METERING", "CAPS"].includes(args.dataset)) {
     const { find } = await hubResolver(args.licenseeId);
     const unknown = [...new Set(rows.map((r) => norm(r.hub)).filter((h) => h && !find(h)))];
-    for (const h of unknown) issues.push({ level: "warning", ref: h, message: `Business unit "${h}" is not in Settings; it will be added.` });
+    for (const h of unknown) issues.push({ level: "info", ref: h, message: `Business unit "${h}" is not in Settings; it will be added.` });
   }
   if (args.licenseeId && (args.dataset === "FEEDER" || args.dataset === "CAPS")) {
     const idx = await feederIndex(args.licenseeId);
@@ -115,9 +116,9 @@ export async function stage(args: {
     for (const r of unknown.values()) {
       const name = String(r.feeder ?? r.feederCode ?? r.altId);
       if (args.dataset === "CAPS") issues.push({ level: "warning", ref: name, message: "Feeder on the caps schedule is not in the feeder register." });
-      else if (args.partial) issues.push({ level: "warning", ref: name, message: "Feeder not in the register; its figures are skipped." });
+      else if (args.partial) issues.push({ level: "warning", ref: name, message: "Feeder not in the register, so its figures would be skipped. Correct the name or ID, or add it to the Feeder List." });
       else if (!r.hub) issues.push({ level: "error", ref: name, message: "Feeder not in the register and no business unit given. Add it to the Feeder List or correct the name or ID." });
-      else issues.push({ level: "warning", ref: name, message: "Feeder not in the register; it will be registered from this return." });
+      else issues.push({ level: "info", ref: name, message: "Feeder not in the register; it will be registered from this return." });
     }
   }
   const [s] = await db.insert(schema.submissions).values({
@@ -132,7 +133,6 @@ function dedupe(issues: Issue[]): Issue[] {
   const seen = new Set<string>();
   return issues.filter((i) => { const k = `${i.level}|${i.period}|${i.ref}|${i.message}`; if (seen.has(k)) return false; seen.add(k); return true; });
 }
-export const hasErrors = (issues: Issue[]) => issues.some((i) => i.level === "error");
 
 // ---------------------------------------------------------------- filing
 
@@ -149,13 +149,17 @@ function extOf(code: DatasetCode, r: Row, coreKeys: string[]) {
   return out;
 }
 
-/** Moves a staged submission's rows into the data tables. Full returns replace the months they cover; partial returns merge. */
-export async function commit(submissionId: string) {
+/** Moves a staged submission's rows into the data tables. Full returns replace the months they cover; partial returns merge.
+ * byLicensee: a licensee is filing, so warnings block as well as errors, unless explained.
+ * explanations: the licensee's text for each explain code, kept with the flags it covers. */
+export async function commit(submissionId: string, { byLicensee = false, explanations = {} }: { byLicensee?: boolean; explanations?: Record<string, unknown> } = {}) {
   const settings = await getSettings();
   return db.transaction(async (tx) => {
     const [s] = await tx.select().from(schema.submissions).where(eq(schema.submissions.id, submissionId)).for("update");
     if (!s || s.status !== "staged") throw new Error("Only a staged submission can be confirmed.");
-    if (hasErrors(s.issues)) throw new Error("Fix the errors and upload again; this submission cannot be confirmed.");
+    const issues = applyExplanations(s.issues, explanations);
+    const blocking = blockingIssues(issues, byLicensee).length;
+    if (blocking) throw new Error(`Not submitted: ${byLicensee ? heldBack(issues) : `${flags(blocking)} to correct`}. Correct the workbook and upload it again.`);
     const lic = s.licenseeId;
     const filer = lic ?? COMMISSION_FILER;
     const rows = s.rows as Row[];
@@ -191,6 +195,9 @@ export async function commit(submissionId: string) {
           if (!f.band && r.band) set.band = String(r.band);
           if (Object.keys(set).length) { await tx.update(schema.feeders).set(set).where(eq(schema.feeders.id, f.id)); Object.assign(f, set); }
         }
+        // Checked against a Feeder List from the same workbook that has since been discarded: stop rather than drop figures.
+        const lost = s.partial ? 0 : rows.filter((r) => !idx.find(r)).length;
+        if (lost) throw new Error(`Not submitted: ${lost} row(s) name feeders that are not in the register. Upload the workbook again with its Feeder List.`);
         const core = ["hoursPerDay", "deliveredMwh", "nominatedMwh", "interruptions"];
         const vals = rows.map((r) => {
           const f = idx.find(r); if (!f) return null;
@@ -340,7 +347,7 @@ export async function commit(submissionId: string) {
       const [{ c }] = await tx.select({ c: sql<number>`count(*)::int` }).from(schema.filings).where(eq(schema.filings.submissionId, oldId));
       if (c === 0) { await tx.update(schema.submissions).set({ status: "superseded" }).where(eq(schema.submissions.id, oldId)); superseded.push(oldId); }
     }
-    await tx.update(schema.submissions).set({ status: "received", committedAt: new Date() }).where(eq(schema.submissions.id, s.id));
+    await tx.update(schema.submissions).set({ status: "received", issues, committedAt: new Date() }).where(eq(schema.submissions.id, s.id));
     return { periods, rows: rows.length, superseded };
   });
 }

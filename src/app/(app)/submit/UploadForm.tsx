@@ -34,7 +34,7 @@ export default function UploadForm({ licensees, fixedLicensee, year }: { license
               const f = e.target.files?.[0];
               setTooBig(f && f.size > MAX_MB * 1024 * 1024 ? `${f.name} is ${(f.size / 1048576).toFixed(1)} MB. The limit is ${MAX_MB} MB: split it by month or remove unused sheets, then upload each part.` : null);
             }} />
-          <span className="hint">Up to {MAX_MB} MB. The Hub recognises the layout and the months it covers. You check the result before anything is filed.</span>
+          <span className="hint">Up to {MAX_MB} MB. The Hub recognises the layout and the months it covers. You check the result before anything is filed.{fixedLicensee ? " A return with flags cannot be submitted until they are corrected or, where allowed, explained." : ""}</span>
         </div>
       </div>
       {tooBig && <p className="notice err" role="alert">{tooBig}</p>}

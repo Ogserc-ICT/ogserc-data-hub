@@ -147,7 +147,11 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
 .field input.n{font-family:var(--f-data);font-variant-numeric:tabular-nums}
 hr{border:0;border-top:1px solid var(--line);margin:4px 0;width:100%}
 .checks{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none;font-size:14px}
-.checks li{display:flex;gap:8px}
+.checks>li{display:flex;gap:8px}
+.checks .info{color:var(--muted)}
+.checks .explanation{margin:6px 0 0;padding:6px 10px;border-left:3px solid var(--line);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.checks .cases summary{cursor:pointer;font-size:13px;color:var(--muted)}
+.checks .cases ul{margin:6px 0 0;padding-left:18px;max-height:260px;overflow:auto;font-size:13px}
 .checks .mk{flex:none;width:18px;text-align:center;font-weight:700}
 .checks .pass .mk{color:var(--ok)} .checks .fail .mk{color:var(--warn)} .checks .err .mk{color:var(--bad)}
 .derived{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:14px;margin:0}
