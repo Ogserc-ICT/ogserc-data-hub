@@ -10,6 +10,7 @@ import { parseWorkbook } from "@/lib/ingest/parsers";
 import { commit, resolveLicensee, stage } from "@/lib/ingest/commit";
 import { recentPeriods } from "@/lib/periods";
 import { audit } from "@/lib/audit";
+import { MIN_EXPLANATION, applyExplanations, blockingIssues, countIssues, explained, flags, heldBack, mustCorrect } from "@/lib/issues";
 import type { Submission } from "@/db/schema";
 
 export type UploadState = { error?: string };
@@ -63,11 +64,11 @@ export async function uploadWorkbook(_: UploadState, form: FormData): Promise<Up
   const staged = await db.select({ id: schema.submissions.id, licenseeId: schema.submissions.licenseeId, dataset: schema.submissions.dataset, periods: schema.submissions.periods, rowCount: schema.submissions.rowCount, issues: schema.submissions.issues })
     .from(schema.submissions).where(eq(schema.submissions.uploadId, uploadId));
   for (const x of staged) {
-    const errors = x.issues.filter((i) => i.level === "error").length;
+    const { errors, warnings } = countIssues(x.issues);
     await audit({
       action: "submission.uploaded", actor: user, licenseeId: x.licenseeId, target: { type: "submission", id: x.id },
       summary: `Uploaded ${file.name}: ${DATASETS[x.dataset].short} for ${x.periods.join(", ")}, ${x.rowCount} rows${errors ? `, ${errors} errors` : ""}`,
-      details: { fileName: file.name, fileBytes: file.size, format: parsed.format, uploadId, rows: x.rowCount, errors, warnings: x.issues.length - errors },
+      details: { fileName: file.name, fileBytes: file.size, format: parsed.format, uploadId, rows: x.rowCount, errors, warnings },
     });
   }
   redirect(`/submit/review?ids=${ids.join(",")}`);
@@ -90,22 +91,36 @@ export async function confirmSubmission(_: ConfirmState, form: FormData): Promis
   const own = await ownStaged(id);
   if (!own) return { error: "This submission is no longer waiting for confirmation." };
   const { s, user } = own;
+  const byLicensee = !user.isCommission;
+  const explanations = byLicensee ? Object.fromEntries([...form].filter(([k]) => k.startsWith("explain:")).map(([k, v]) => [k.slice(8), String(v)])) : {};
+  const issues = applyExplanations(s.issues, explanations);
   try {
+    // Checked before anything is filed, so a blocked return does not file its workbook's register on its own.
+    const blocking = blockingIssues(issues, byLicensee).length;
+    if (blocking && byLicensee && !mustCorrect(issues).length) throw new Error(`Not submitted: ${heldBack(issues)}. Explain each flag in at least ${MIN_EXPLANATION} characters, or correct the workbook and upload it again.`);
+    if (blocking) throw new Error(`Not submitted: ${byLicensee ? heldBack(issues) : `${flags(blocking)} to correct`}. Correct the workbook and upload it again.`);
     if (s.dataset !== "REGISTER" && s.dataset !== "GENREG") {
       // File the registers staged from the same workbook first, so the return's new feeders and plants exist.
       const sameUpload = s.uploadId
         ? await db.select().from(schema.submissions).where(and(eq(schema.submissions.status, "staged"), eq(schema.submissions.uploadId, s.uploadId)))
         : [];
-      for (const reg of sameUpload.filter((x) => (x.dataset === "REGISTER" && x.licenseeId === s.licenseeId) || x.dataset === "GENREG"))
-        if (!reg.issues.some((i) => i.level === "error")) {
-          const rr = await commit(reg.id);
+      const registers = sameUpload.filter((x) => (x.dataset === "REGISTER" && x.licenseeId === s.licenseeId) || x.dataset === "GENREG");
+      // The feeder return was checked against this Feeder List; without it, the figures of new feeders would be lost.
+      if (byLicensee && s.dataset === "FEEDER") {
+        const n = registers.reduce((a, x) => a + blockingIssues(x.issues, true).length, 0);
+        if (n) throw new Error(`Not submitted: the Feeder List in the same workbook has ${flags(n)} to correct. Correct the workbook and upload it again.`);
+      }
+      for (const reg of registers)
+        if (!blockingIssues(reg.issues, byLicensee).length) {
+          const rr = await commit(reg.id, { byLicensee });
           await audit({ action: "submission.filed", actor: user, licenseeId: reg.licenseeId, target: { type: "submission", id: reg.id }, summary: `Filed ${describe(reg)} (${rr.rows} rows, with return ${id.slice(0, 8)})`, details: { rows: rr.rows, periods: rr.periods, superseded: rr.superseded } });
         }
     }
-    const r = await commit(id);
-    await audit({ action: "submission.filed", actor: user, licenseeId: s.licenseeId, target: { type: "submission", id }, summary: `Filed ${describe(s)} (${r.rows} rows)`, details: { rows: r.rows, periods: r.periods, fileName: s.fileName, superseded: r.superseded } });
+    const r = await commit(id, { byLicensee, explanations });
+    const nExplained = explained(issues).length;
+    await audit({ action: "submission.filed", actor: user, licenseeId: s.licenseeId, target: { type: "submission", id }, summary: `Filed ${describe(s)} (${r.rows} rows${nExplained ? `, ${flags(nExplained)} explained` : ""})`, details: { rows: r.rows, periods: r.periods, fileName: s.fileName, superseded: r.superseded, ...(nExplained ? { explanations: Object.fromEntries(explained(issues).map((i) => [i.explain, i.explanation])) } : {}) } });
     revalidatePath("/", "layout");
-    return { done: `Filed ${r.rows.toLocaleString("en-GB")} rows for ${r.periods.length} month${r.periods.length > 1 ? "s" : ""}.` };
+    return { done: `Filed ${r.rows.toLocaleString("en-GB")} rows for ${r.periods.length} month${r.periods.length > 1 ? "s" : ""}.${nExplained ? " The Commission will review your explanation." : ""}` };
   } catch (e) {
     await audit({ action: "submission.file_failed", actor: user, licenseeId: s.licenseeId, target: { type: "submission", id }, summary: `Could not file ${describe(s)}`, details: { error: e instanceof Error ? e.message : String(e) } });
     return { error: e instanceof Error ? e.message : "The submission could not be filed." };

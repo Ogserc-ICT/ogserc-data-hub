@@ -2,6 +2,7 @@ import Link from "next/link";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
+import { blockingIssues, countIssues, explained } from "@/lib/issues";
 import { DATASETS, isDataset } from "@/lib/datasets";
 import { periodLabel } from "@/lib/periods";
 import { fmt } from "@/lib/ui";
@@ -30,7 +31,7 @@ export default async function SubmissionsPage({ searchParams }: { searchParams: 
     <section className="view">
       <div>
         <h2>Submissions</h2>
-        <p className="sub">Every upload and API filing, newest first. {user.isCommission ? "Accept a submission once its warnings are explained, or query it with the licensee." : "Queries from the Commission appear here. Correct the figures and upload again; the new filing replaces the old one for the same months."}</p>
+        <p className="sub">Every upload and API filing, newest first. {user.isCommission ? "Read the licensee's explanations of any warnings, then accept the submission or query it." : "Queries from the Commission appear here. Returns with flags are not filed until each is corrected or explained. Correct the figures and upload again; the new filing replaces the old one for the same months."}</p>
       </div>
       <form className="filters" method="get">
         <label className="ctl" htmlFor="fds">Dataset
@@ -54,15 +55,15 @@ export default async function SubmissionsPage({ searchParams }: { searchParams: 
               <thead><tr><th>Licensee</th><th>Dataset</th><th>Months</th><th className="n">Rows</th><th>Checks</th><th>Status</th><th>Filed</th></tr></thead>
               <tbody>
                 {subs.map((s) => {
-                  const e = s.issues.filter((i) => i.level === "error").length, w = s.issues.length - e;
-                  const [label, cls] = s.status === "staged" && e ? ["Not filed: fix errors", "s-queried"] : STATUS[s.status] ?? [s.status, "s-missing"];
+                  const { errors: e, warnings: w } = countIssues(s.issues);
+                  const [label, cls] = s.status === "staged" && blockingIssues(s.issues, !user.isCommission).length ? ["Not filed: resolve flags", "s-queried"] : STATUS[s.status] ?? [s.status, "s-missing"];
                   return (
                     <tr key={s.id}>
                       <td className="lic"><Link href={`/submissions/${s.id}`}>{s.licenseeId ? lics.find((l) => l.id === s.licenseeId)?.name : "OGSERC"}</Link><small>{s.channel === "api" ? "API" : s.format}</small></td>
                       <td>{DATASETS[s.dataset].short}</td>
                       <td style={{ whiteSpace: "nowrap" }}>{s.periods[0] === "register" ? "Register" : s.periods.length > 1 ? `${periodLabel(s.periods[0], "short")} – ${periodLabel(s.periods.at(-1)!, "short")}` : periodLabel(s.periods[0], "short")}</td>
                       <td className="n num">{fmt(s.rowCount)}</td>
-                      <td style={{ fontSize: 13 }}>{e ? <span style={{ color: "var(--bad)" }}>{e} errors</span> : w ? <span style={{ color: "var(--warn)" }}>{w} warnings</span> : "Clean"}</td>
+                      <td style={{ fontSize: 13 }}>{e ? <span style={{ color: "var(--bad)" }}>{e} errors</span> : w ? <span style={{ color: "var(--warn)" }}>{w} warning{w > 1 ? "s" : ""}{explained(s.issues).length ? `, ${explained(s.issues).length} explained` : ""}</span> : "Clean"}</td>
                       <td><span className={`pill ${cls}`}>{label}</span>{s.reviewNote && <small className="refs" style={{ display: "block", color: "var(--bad)" }}>{s.reviewNote}</small>}</td>
                       <td style={{ fontSize: 13, whiteSpace: "nowrap" }}>{s.createdAt.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Africa/Lagos" })}<small style={{ display: "block", color: "var(--muted)" }}>{s.submittedByName}</small></td>
                     </tr>

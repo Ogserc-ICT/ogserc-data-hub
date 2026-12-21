@@ -120,7 +120,9 @@ export const apiKeys = pgTable("api_keys", {
 // ---------------------------------------------------------------- submissions
 
 export type SubmissionStatus = "staged" | "received" | "accepted" | "queried" | "superseded" | "discarded";
-export type Issue = { level: "error" | "warning"; period?: string; ref?: string; message: string };
+/** Errors and warnings must be corrected before a licensee can file; "info" is a notice that needs no correction.
+ * explain: set on a warning whose figures can be true; the licensee may file it with an explanation instead. */
+export type Issue = { level: "error" | "warning" | "info"; period?: string; ref?: string; message: string; explain?: string; explanation?: string };
 
 /**
  * One upload or API call for one licensee and dataset, possibly covering several months.

@@ -372,7 +372,7 @@ export function toNumber(v: unknown): number | null {
 
 // ------------------------------------------------------------------ validation
 
-/** Field and cross-field checks. Errors block filing; warnings are filed and reviewed. */
+/** Field and cross-field checks. Errors block every filing; warnings block a licensee's filing until corrected or explained (see issues.ts). */
 export function validateRows(code: DatasetCode, rows: Record<string, unknown>[]): Issue[] {
   const def = DATASETS[code];
   const issues: Issue[] = [];
@@ -389,17 +389,17 @@ export function validateRows(code: DatasetCode, rows: Record<string, unknown>[])
         continue;
       }
       if (col.type === "number" || col.type === "int") {
-        if (typeof v !== "number" || !Number.isFinite(v)) { issues.push({ level: "error", period, ref, message: `${col.header} is not a number.` }); continue; }
+        if (typeof v !== "number" || !Number.isFinite(v)) { issues.push({ level: "error", period, ref, message: `${col.header} is not a number (found "${norm(v).replace(/[()]/g, " ").trim().slice(0, 40)}"). Enter figures only, without units or text.` }); continue; }
         if (col.min != null && v < col.min) issues.push({ level: "warning", period, ref, message: `${col.header} is below ${col.min}, which is not possible (${round(v)}).` });
         if (col.max != null && v > col.max) issues.push({ level: "warning", period, ref, message: `${col.header} exceeds ${col.max}, which is not possible (${round(v)}).` });
       }
     }
-    if (missingCore.length && def.periodic) issues.push({ level: "warning", period, ref, message: `Core fields not reported: ${missingCore.length > 3 ? `${missingCore.length} fields` : missingCore.join(", ")}.` });
+    if (missingCore.length && def.periodic) issues.push({ level: "warning", period, ref, message: `Core fields not reported: ${missingCore.length > 3 ? `${missingCore.length} fields (${missingCore.map((h) => h.replace(/\s*\([^)]*\)/g, "")).join(", ")})` : missingCore.join(", ")}.` });
     if ((code === "FEEDER" || code === "REGISTER") && !r.feeder && !r.feederCode) issues.push({ level: "error", period, ref, message: "Give the Feeder ID or the feeder name." });
     const dup = `${period}|${r.licenseeCode ?? ""}|${def.keyCols.map((k) => looseKey(r[k])).join("|")}`;
     if (seen.has(dup)) issues.push({ level: "error", period, ref, message: "Appears more than once." });
     seen.add(dup);
-    issues.push(...crossChecks(code, r).map((message) => ({ level: "warning" as const, period, ref, message })));
+    issues.push(...crossChecks(code, r).map((x) => ({ level: "warning" as const, period, ref, ...(typeof x === "string" ? { message: x } : x) })));
   });
   return issues;
 }
@@ -408,51 +408,52 @@ const num = (v: unknown) => (typeof v === "number" ? v : 0);
 const has = (v: unknown) => typeof v === "number";
 const round = (v: number) => Math.round(v * 100) / 100;
 
-function crossChecks(code: DatasetCode, r: Record<string, unknown>): string[] {
-  const out: string[] = [];
+/** Checks that carry an explain code flag figures that are unusual but can be true: a licensee may explain them instead of correcting them. */
+function crossChecks(code: DatasetCode, r: Record<string, unknown>): (string | { message: string; explain: string })[] {
+  const out: (string | { message: string; explain: string })[] = [];
   if (code === "FEEDER") {
     if (r.band && !parseBand(r.band)) out.push(`Band "${r.band}" is not A–E.`);
-    if (has(r.nominatedMwh) && num(r.nominatedMwh) === 0 && num(r.deliveredMwh) > 0) out.push("Energy supplied against zero nomination.");
-    if (num(r.nominatedMwh) > 0 && num(r.deliveredMwh) > num(r.nominatedMwh) * 1.05) out.push(`Supplied ${round(num(r.deliveredMwh))} MWh exceeds nomination ${round(num(r.nominatedMwh))} MWh.`);
-    if (num(r.hoursPerDay) > 0 && has(r.deliveredMwh) && num(r.deliveredMwh) === 0) out.push("Hours of supply reported with zero energy supplied.");
+    if (has(r.nominatedMwh) && num(r.nominatedMwh) === 0 && num(r.deliveredMwh) > 0) out.push({ message: "Energy supplied against zero nomination.", explain: "ZERO_NOMINATION" });
+    if (num(r.nominatedMwh) > 0 && num(r.deliveredMwh) > num(r.nominatedMwh) * 1.05) out.push({ message: `Supplied ${round(num(r.deliveredMwh))} MWh exceeds nomination ${round(num(r.nominatedMwh))} MWh.`, explain: "SUPPLY_ABOVE_NOMINATION" });
+    if (num(r.hoursPerDay) > 0 && has(r.deliveredMwh) && num(r.deliveredMwh) === 0) out.push({ message: "Hours of supply reported with zero energy supplied.", explain: "HOURS_WITHOUT_ENERGY" });
     if (has(r.faultTrips) && has(r.interruptions) && num(r.faultTrips) + num(r.plannedOutages) + num(r.loadShedding) + num(r.upstreamEvents) > num(r.interruptions)) out.push("Interruption causes add up to more than total interruptions.");
     if (has(r.minKv) && has(r.maxKv) && num(r.minKv) > num(r.maxKv)) out.push("Minimum voltage above maximum voltage.");
     if (has(r.peakLoadMw) && has(r.avgLoadMw) && num(r.avgLoadMw) > num(r.peakLoadMw)) out.push("Average load above peak load.");
-    if (has(r.meteredBilled) && num(r.meteredBilled) > num(r.customersBilled)) out.push("Metered customers billed exceed customers billed.");
-    if (has(r.amountCollectedNgn) && has(r.amountBilledNgn) && num(r.amountBilledNgn) > 0 && num(r.amountCollectedNgn) > num(r.amountBilledNgn) * 1.25) out.push("Feeder collections exceed 125% of billing.");
+    if (has(r.meteredBilled) && has(r.customersBilled) && num(r.meteredBilled) > num(r.customersBilled)) out.push("Metered customers billed exceed customers billed.");
+    if (has(r.amountCollectedNgn) && has(r.amountBilledNgn) && num(r.amountBilledNgn) > 0 && num(r.amountCollectedNgn) > num(r.amountBilledNgn) * 1.25) out.push({ message: "Feeder collections exceed 125% of billing.", explain: "COLLECTIONS_ABOVE_BILLING" });
   }
   if (code === "REGISTER") {
     if (r.band && !parseBand(r.band)) out.push(`Band "${r.band}" is not A–E.`);
     if (r.segment && !(SEGMENTS as readonly string[]).includes(String(r.segment))) out.push(`Segment "${r.segment}" is not MD, NMD or Mixed.`);
     if (r.tariffClass && !(TARIFF_CLASSES as readonly string[]).includes(String(r.tariffClass))) out.push(`Tariff class "${r.tariffClass}" is not NMD, MD1, MD2 or Mixed.`);
     if (norm(r.level) === "Fed" && !r.parent) out.push("Fed feeder has no parent injection point.");
-    if (has(r.meteredCustomers) && num(r.meteredCustomers) > num(r.customers)) out.push("Metered customers exceed customers connected.");
+    if (has(r.meteredCustomers) && has(r.customers) && num(r.meteredCustomers) > num(r.customers)) out.push("Metered customers exceed customers connected.");
   }
   if (code === "COMMERCIAL") {
     const billed = num(r.billedKwhMeteredMd) + num(r.billedKwhMeteredNmd) + num(r.billedKwhUnmeteredMd) + num(r.billedKwhUnmeteredNmd);
-    if (billed > num(r.energyReceivedKwh)) out.push("Energy billed exceeds energy received.");
+    if (has(r.energyReceivedKwh) && billed > num(r.energyReceivedKwh)) out.push({ message: "Energy billed exceeds energy received.", explain: "BILLED_ABOVE_RECEIVED" });
     const billedNgn = num(r.billedNgnMeteredMd) + num(r.billedNgnMeteredNmd) + num(r.billedNgnUnmeteredMd) + num(r.billedNgnUnmeteredNmd);
     const coll = num(r.collectedNgnMd) + num(r.collectedNgnNmd);
-    if (billedNgn > 0 && coll > billedNgn * 1.25) out.push("Collections exceed 125% of billing; confirm arrears recovered.");
+    if (billedNgn > 0 && coll > billedNgn * 1.25) out.push({ message: "Collections exceed 125% of billing; confirm arrears recovered.", explain: "COLLECTIONS_ABOVE_BILLING" });
     if (billedNgn > 0 && coll > billedNgn && !has(r.arrearsNgn)) out.push("Collections exceed billing but arrears recovered is not reported.");
     if (has(r.arrearsNgn) && num(r.arrearsNgn) > coll) out.push("Arrears recovered exceed total collections.");
     if (billed > 0 && billedNgn === 0) out.push("Energy billed with zero amount billed.");
-    if (has(r.complaintsResolved) && num(r.complaintsResolved) > num(r.complaintsReceived)) out.push("Complaints resolved exceed complaints received.");
+    if (has(r.complaintsResolved) && has(r.complaintsReceived) && num(r.complaintsResolved) > num(r.complaintsReceived)) out.push({ message: "Complaints resolved exceed complaints received.", explain: "RESOLVED_ABOVE_RECEIVED" });
   }
   if (code === "COMPLAINTS") {
-    if (num(r.resolved) > num(r.received)) out.push("Resolved exceeds received (carry-over must be explained).");
+    if (num(r.resolved) > num(r.received)) out.push({ message: "Resolved exceeds received (carry-over must be explained).", explain: "RESOLVED_ABOVE_RECEIVED" });
     if (has(r.resolvedInTime) && num(r.resolvedInTime) > num(r.resolved)) out.push("Resolved within standard time exceeds resolved.");
     if (r.category && !(COMPLAINT_CATEGORIES as readonly string[]).includes(String(r.category))) out.push(`Category "${r.category}" is not a standard category; reported as Other.`);
   }
   if (code === "GENUNIT") {
-    if (num(r.availableMw) > num(r.installedMw)) out.push("Available capacity exceeds installed capacity.");
+    if (has(r.installedMw) && num(r.availableMw) > num(r.installedMw)) out.push("Available capacity exceeds installed capacity.");
     if (has(r.grossMwh) && num(r.netMwh) > num(r.grossMwh)) out.push("Net energy exceeds gross generation.");
-    if (has(r.auxMwh) && has(r.grossMwh) && num(r.grossMwh) > 0 && num(r.auxMwh) / num(r.grossMwh) > 0.1) out.push("Auxiliary consumption above 10% of gross generation.");
+    if (has(r.auxMwh) && has(r.grossMwh) && num(r.grossMwh) > 0 && num(r.auxMwh) / num(r.grossMwh) > 0.1) out.push({ message: "Auxiliary consumption above 10% of gross generation.", explain: "HIGH_AUXILIARY" });
     if (num(r.operatingHours) + num(r.plannedOutageHours) + num(r.forcedOutageHours) > 745) out.push("Operating and outage hours exceed the hours in the month.");
-    if (has(r.fuelGj) && num(r.netMwh) > 0) { const hr = (num(r.fuelGj) * 1000) / num(r.netMwh); if (hr < 7000 || hr > 20000) out.push(`Heat rate ${Math.round(hr)} kJ/kWh is outside 7,000–20,000.`); }
+    if (has(r.fuelGj) && num(r.netMwh) > 0) { const hr = (num(r.fuelGj) * 1000) / num(r.netMwh); if (hr < 7000 || hr > 20000) out.push({ message: `Heat rate ${Math.round(hr)} kJ/kWh is outside 7,000–20,000.`, explain: "HEAT_RATE_RANGE" }); }
   }
   if (code === "GENPLANT") {
-    if (has(r.gasDelivered) && has(r.gasNominated) && num(r.gasDelivered) > num(r.gasNominated) * 1.1) out.push("Gas delivered exceeds nomination by more than 10%.");
+    if (has(r.gasDelivered) && has(r.gasNominated) && num(r.gasDelivered) > num(r.gasNominated) * 1.1) out.push({ message: "Gas delivered exceeds nomination by more than 10%.", explain: "GAS_ABOVE_NOMINATION" });
   }
   return out;
 }

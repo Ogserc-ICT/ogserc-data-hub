@@ -58,7 +58,7 @@ async function fileWorkbook(path: string, adminId: string | null) {
       if (errs.length) { console.log(`${basename(path)} → ${DATASETS[b.dataset].short}${licId ? ` (${licId})` : ""}: ${errs.length} errors, not filed. First: ${errs[0].ref ?? ""} ${errs[0].message}`); continue; }
       const r = await commit(id);
       await audit({ action: "submission.filed", actor: "system", licenseeId: licId || null, target: { type: "submission", id }, summary: `Initial data load: filed ${basename(path)} → ${DATASETS[b.dataset].short} (${r.rows} rows)`, details: { fileName: basename(path), rows: r.rows, periods: r.periods, superseded: r.superseded } });
-      console.log(`${basename(path)} → ${DATASETS[b.dataset].short}${licId ? ` (${licId})` : ""} [${parsed.format}]: ${r.rows} rows; ${r.periods.length > 3 ? `${r.periods[0]}…${r.periods.at(-1)}` : r.periods.join(", ")}; ${s.issues.length} warnings`);
+      console.log(`${basename(path)} → ${DATASETS[b.dataset].short}${licId ? ` (${licId})` : ""} [${parsed.format}]: ${r.rows} rows; ${r.periods.length > 3 ? `${r.periods[0]}…${r.periods.at(-1)}` : r.periods.join(", ")}; ${s.issues.filter((i) => i.level === "warning").length} warnings`);
     }
   }
 }

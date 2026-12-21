@@ -24,7 +24,7 @@ export default async function StandardsPage() {
     <section className="view">
       <div>
         <h2>Data standards</h2>
-        <p className="sub">What each monthly return contains, the units, and the checks applied when it is filed. Column headings follow the OGSERC Licensee and GenCo Monthly Return datasheets and the EMPR data dictionary, so the Commission&apos;s workbooks import directly. Errors stop a return from being filed. Warnings are filed and reviewed by the Commission.</p>
+        <p className="sub">What each monthly return contains, the units, and the checks applied when it is filed. Column headings follow the OGSERC Licensee and GenCo Monthly Return datasheets and the EMPR data dictionary, so the Commission&apos;s workbooks import directly. A licensee cannot submit a return until every error and warning is corrected. Where a flagged figure can be true (for example, supply above nomination or collections above 125% of billing), the licensee may explain it in writing instead, and the Commission reviews the explanation. Notices only say what the Hub will do with the data and need no correction.</p>
       </div>
       <div className="card">
         <h3>Service bands</h3>
@@ -74,7 +74,7 @@ Content-Type: application/json
       "band": "A", "hoursPerDay": 21.58, "deliveredMwh": 932.05, "nominatedMwh": 2402.21, "interruptions": 5 }
   ]
 }`}</pre>
-        <p className="sub small">The response lists errors and warnings. With <code>confirm: true</code> a return without errors is filed at once; otherwise it waits in the Hub for a person to confirm. <code>GET /api/v1/submissions/&lt;id&gt;</code> returns its status and any Commission query. <code>GET /api/v1/datasets</code> describes every dataset.</p>
+        <p className="sub small">The response lists errors, warnings and notices. A return with any error or warning is not filed and answers <code>422</code>: correct every flag and send it again. A warning with an <code>explain</code> code may be explained instead: add <code>{`"explanations": { "SUPPLY_ABOVE_NOMINATION": "…" }`}</code> to the request (15 to 1,000 characters each). With <code>confirm: true</code> a return without flags is filed at once; with <code>confirm: false</code> it waits in the Hub for a person to confirm. <code>GET /api/v1/submissions/&lt;id&gt;</code> returns its status and any Commission query. <code>GET /api/v1/datasets</code> describes every dataset.</p>
       </div>
     </section>
   );

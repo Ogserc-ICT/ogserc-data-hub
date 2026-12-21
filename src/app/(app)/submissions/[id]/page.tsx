@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { DATASETS } from "@/lib/datasets";
 import { periodLabel } from "@/lib/periods";
 import { IssueList } from "@/lib/IssueList";
+import { blockingIssues, explained, flags, heldBack } from "@/lib/issues";
 import { fmt } from "@/lib/ui";
 import ReviewControls from "../ReviewControls";
 import { AUDIT_ACTIONS, type AuditAction } from "@/lib/audit";
@@ -20,7 +21,7 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
   const def = DATASETS[s.dataset];
   const rows = s.rows as Record<string, unknown>[];
   const cols = def.columns;
-  const e = s.issues.filter((i) => i.level === "error").length;
+  const blocked = s.status === "staged" ? blockingIssues(s.issues, !user.isCommission).length : 0;
   const history = user.isCommission
     ? await db.select().from(schema.auditLog).where(and(eq(schema.auditLog.targetType, "submission"), eq(schema.auditLog.targetId, s.id))).orderBy(desc(schema.auditLog.at)).limit(50)
     : [];
@@ -42,13 +43,15 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
       </div>
       <div className="card">
         <div className="card-head">
-          <h3>Status: {s.status === "accepted" ? "Accepted" : s.status === "queried" ? "Queried" : s.status === "staged" ? "Awaiting confirmation" : s.status[0].toUpperCase() + s.status.slice(1)}</h3>
+          <h3>Status: {s.status === "accepted" ? "Accepted" : s.status === "queried" ? "Queried" : s.status === "staged" ? (blocked ? "Not filed" : "Awaiting confirmation") : s.status[0].toUpperCase() + s.status.slice(1)}</h3>
           {user.isCommission && ["received", "accepted", "queried"].includes(s.status) && <ReviewControls id={s.id} reviewed={s.status !== "received"} ownSubmission={s.submittedById === user.uid} />}
         </div>
         {s.reviewNote && <p className="notice err">Commission query: {s.reviewNote}</p>}
-        {s.status === "staged" && <p className="notice">Not filed yet. <Link href={`/submit/review?ids=${s.id}`}>Review and confirm</Link></p>}
-        <h3>Checks{e ? "" : ""}</h3>
-        <IssueList issues={s.issues} limit={20} />
+        {blocked > 0 && <p className="notice err" role="alert">Not filed: {user.isCommission ? `${flags(blocked)} to correct` : heldBack(s.issues)}. <Link href={`/submit/review?ids=${s.id}`}>See the flags</Link>, or <Link href="/submit">upload a corrected workbook</Link>.</p>}
+        {user.isCommission && s.status === "received" && explained(s.issues).length > 0 && <p className="notice">The licensee explained {flags(explained(s.issues).length)} instead of correcting the figures. Read the explanations below, then accept the return or query it.</p>}
+        {s.status === "staged" && !blocked && <p className="notice">Not filed yet. <Link href={`/submit/review?ids=${s.id}`}>Review and confirm</Link></p>}
+        <h3>Checks</h3>
+        <IssueList issues={s.issues} limit={20} mustFix={!user.isCommission && s.status === "staged"} />
       </div>
       {user.isCommission && (
         <div className="card">
