@@ -183,8 +183,10 @@ export async function commit(submissionId: string, { byLicensee = false, explana
         // register feeders this return introduces (older layouts carry hub, voltage and parent)
         let idx = await feederIndex(lic!, tx);
         const fresh = new Map<string, Row>();
-        for (const r of rows) if (!idx.find(r) && r.feeder && r.hub && !s.partial) fresh.set(looseKey(r.feeder), r);
-        if (fresh.size) await fileRegister(tx, lic!, [...fresh.values()].map((r) => ({ feeder: r.feeder, feederCode: r.feederCode, hub: r.hub, voltage: r.voltage, parent: r.parent, band: r.band, level: r.parent ? "Fed" : undefined })), hubOf);
+        // Keyed as stage() keys them, so every row stage() said would be registered is: a row may give only a Feeder ID or other ID.
+        const freshName = (r: Row) => r.feeder ?? r.feederCode ?? r.altId;
+        for (const r of rows) if (!idx.find(r) && freshName(r) && r.hub && !s.partial) fresh.set(looseKey(freshName(r)), r);
+        if (fresh.size) await fileRegister(tx, lic!, [...fresh.values()].map((r) => ({ feeder: freshName(r), feederCode: r.feederCode, altIds: r.altId, hub: r.hub, voltage: r.voltage, parent: r.parent, band: r.band, level: r.parent ? "Fed" : undefined })), hubOf);
         // fill gaps in the register from legacy layouts (never overwrite register values)
         idx = await feederIndex(lic!, tx);
         for (const r of rows) {
