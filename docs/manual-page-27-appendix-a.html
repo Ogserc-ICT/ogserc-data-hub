@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<!--
+  Source for page 27 (Appendix A. Checks on each return) of docs/OGSERC-Data-Hub-User-Manual.pdf.
+  The rest of the manual has no source in this repo: this page was rebuilt on its own and spliced in.
+  Keep the table in step with crossChecks() and validateRows() in src/lib/datasets.ts.
+
+  To update the manual after editing this file:
+  1. Print it to one A4 page with headless Chrome (uses the Hub's Inter font from src/app/fonts):
+       chrome --headless=new --no-pdf-header-footer --print-to-pdf=p27.pdf docs/manual-page-27-appendix-a.html
+  2. Draw it onto the existing page 27, so the bookmarks and contents link keep working (PyMuPDF):
+       d = pymupdf.open("docs/OGSERC-Data-Hub-User-Manual.pdf"); p = d[26]
+       for x in p.get_contents(): d.update_stream(x, b"")
+       p.show_pdf_page(p.rect, pymupdf.open("p27.pdf"), 0)
+       d.save("manual-new.pdf", garbage=3, deflate=True)   # then replace the PDF in docs/
+-->
+<html lang="en-GB"><head><meta charset="utf-8"><title>Appendix A</title>
+<style>
+@font-face{font-family:Inter;src:url(../src/app/fonts/InterVariable.woff2) format("woff2");font-weight:100 900}
+@page{size:A4;margin:0}
+html,body{margin:0;padding:0}
+body{font-family:Inter,sans-serif;color:#17201c;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.page{position:relative;width:210mm;height:297mm;box-sizing:border-box;padding:56.2pt 50.5pt 0 51pt}
+h1{font-size:23pt;font-weight:700;color:#0b6b3a;margin:0 0 9.5pt;line-height:1.25;letter-spacing:-.02em}
+p{font-size:10pt;line-height:1.5;margin:0 0 7.1pt}
+table{width:100%;border-collapse:collapse;font-size:8.8pt;line-height:1.4;margin:0 0 14pt}
+th,td{text-align:left;vertical-align:top;padding:4.15pt 8pt 4.15pt 0}
+th{font-weight:600;border-bottom:.8pt solid #0b6b3a}
+td{border-bottom:.75pt solid #d6ddd9}
+td:first-child{font-weight:500}
+col.a{width:103.5pt}col.c{width:84pt}
+.yes{color:#0b6b3a;font-weight:700}
+footer{position:absolute;left:51pt;right:50.5pt;top:809.5pt;display:flex;justify-content:space-between;font-size:8pt;color:#5b6461}
+</style></head><body><div class="page">
+<h1>Appendix A. Checks on each return</h1>
+<p>All of these stop a licensee from filing. Those marked “Yes” can be explained in writing instead of corrected.</p>
+<table><colgroup><col class="a"><col><col class="c"></colgroup>
+<thead><tr><th>Return</th><th>Check</th><th>May explain</th></tr></thead>
+<tbody>
+<tr><td>All</td><td>Required field missing; text where a number belongs; negative figure; same item listed twice</td><td>No</td></tr>
+<tr><td>All monthly returns</td><td>Core field left blank; no valid month; month in the future or more than 36 months back</td><td>No</td></tr>
+<tr><td>Feeder register</td><td>Band not A to E; segment or tariff class not on the list; fed feeder without a parent; metered customers above customers connected; metered customers given with customers connected left blank</td><td>No</td></tr>
+<tr><td>Feeder return</td><td>Supply above nomination by more than 5%; supply against zero nomination; hours with zero energy; collections above 125% of billing</td><td class="yes">Yes</td></tr>
+<tr><td></td><td>Feeder not in the register; hours above 24; power factor above 1; band not A to E; causes of interruption add up to more than the total; minimum voltage above maximum; average load above peak; metered customers billed above customers billed; metered customers billed given with customers billed left blank</td><td>No</td></tr>
+<tr><td>Commercial</td><td>Energy billed above energy received; collections above 125% of billing; complaints resolved above received</td><td class="yes">Yes</td></tr>
+<tr><td></td><td>Collections above billing with arrears left blank; arrears above collections; energy billed with no amount billed; complaints resolved given with complaints received left blank</td><td>No</td></tr>
+<tr><td>Complaints</td><td>Resolved above received</td><td class="yes">Yes</td></tr>
+<tr><td></td><td>Resolved in time above resolved; category not on the standard list</td><td>No</td></tr>
+<tr><td>Generating unit</td><td>Auxiliary use above 10% of gross; heat rate outside 7,000 to 20,000 kJ/kWh</td><td class="yes">Yes</td></tr>
+<tr><td></td><td>Available above installed capacity; net above gross energy; operating and outage hours above the hours in a month</td><td>No</td></tr>
+<tr><td>Generating plant</td><td>Gas delivered above nomination by more than 10%</td><td class="yes">Yes</td></tr>
+</tbody></table>
+<p>The standard complaint categories are Billing, Metering, Supply interruption, Voltage quality, Disconnection, New connection, Customer service and Other.</p>
+<footer><span>OGSERC Data Hub: User Manual</span><span>27</span></footer>
+</div></body></html>
