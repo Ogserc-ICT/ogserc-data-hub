@@ -50,6 +50,11 @@ export const AUDIT_ACTIONS = {
   "plan.recorded": "Plan recorded",
   "plan.scored": "Plan evaluation saved",
 
+  "message.thread_started": "Conversation started",
+  "message.sent": "Message sent",
+  "message.thread_closed": "Conversation closed",
+  "message.thread_reopened": "Conversation reopened",
+
   "download.workbook": "Data workbook downloaded",
   "download.submission_file": "Original file downloaded",
   "download.issues": "Issues list downloaded",
@@ -62,7 +67,7 @@ export type AuditAction = keyof typeof AUDIT_ACTIONS;
 export const AUDIT_AREAS: Record<string, string> = {
   auth: "Sign-in and passwords", user: "Users", licensee: "Licensees", hub: "Business hubs", apikey: "API keys", api: "API access",
   submission: "Submissions", settings: "Settings", commission: "Commission activity", report: "Market report",
-  referral: "SBT referrals", plan: "Generation plans", download: "Downloads",
+  referral: "SBT referrals", plan: "Generation plans", message: "Messages", download: "Downloads",
 };
 
 /** Who did it. A signed-in user (CurrentUser fits), an API key, someone not signed in, or the system (seed scripts). */

@@ -4,7 +4,7 @@ import { KNOWN_FORMATS } from "@/lib/ingest/parsers";
 
 const CHECKS: Record<string, string[]> = {
   REGISTER: ["Band is A–E; segment MD, NMD or Mixed; tariff class NMD, MD1, MD2 or Mixed", "Fed feeders name their parent injection point", "Feeder ID unique within the licensee; other names and IDs kept for matching", "Updates the register; nothing is deleted"],
-  FEEDER: ["Feeder matched to the register by Feeder ID, other ID or name", "Hours of supply between 0 and 24", "Supplied energy not above nomination by more than 5%", "No energy against zero nomination; no hours with zero energy", "Interruption causes not above total interruptions; min voltage ≤ max; average load ≤ peak", "Core fields (nomination, supply, hours, interruptions) reported", "Each feeder once per month"],
+  FEEDER: ["Feeder matched to the register by Feeder ID, other ID or name", "Hours of supply between 0 and 24", "Supplied energy not above nomination by more than 5%", "No energy supplied unless energy is nominated (an error: it cannot be explained); no hours with zero energy", "Interruption causes not above total interruptions; min voltage ≤ max; average load ≤ peak", "Core fields (nomination, supply, hours, interruptions) reported", "Each feeder once per month"],
   COMMERCIAL: ["Energy billed ≤ energy received", "Collections ≤ 125% of billing; arrears reported when collections exceed billing", "Amount billed > 0 when energy is billed", "Complaints resolved ≤ received", "Each business unit once per month"],
   METERING: ["Whole numbers, not negative", "Each business unit once per month"],
   COMPLAINTS: ["Resolved ≤ received", "Resolved in time ≤ resolved", "Standard categories only (others are reported as Other)"],

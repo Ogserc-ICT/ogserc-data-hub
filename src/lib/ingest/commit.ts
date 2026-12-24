@@ -96,7 +96,7 @@ export async function stage(args: {
 }) {
   const def = DATASETS[args.dataset];
   const rows = normaliseRows(args.dataset, args.rows);
-  const issues: Issue[] = [...args.parseIssues, ...validateRows(args.dataset, rows).filter((i) => !(args.partial && i.message.startsWith("Core fields not reported")))];
+  const issues: Issue[] = [...args.parseIssues, ...validateRows(args.dataset, rows).filter((i) => !(args.partial && (i.message.startsWith("Core fields not reported") || i.message.includes("with energy nominated blank"))))];
   const periods = def.periodic ? [...new Set(rows.map((r) => r.period).filter(isPeriod))].sort() : ["register"];
   if (def.periodic) {
     const bad = rows.filter((r) => !isPeriod(r.period)).length;

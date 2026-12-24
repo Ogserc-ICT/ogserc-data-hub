@@ -408,14 +408,17 @@ const num = (v: unknown) => (typeof v === "number" ? v : 0);
 const has = (v: unknown) => typeof v === "number";
 const round = (v: number) => Math.round(v * 100) / 100;
 
-/** Comparisons against a core field skip a blank one: validateRows already flags it as a core field not reported.
+/** Most checks are warnings; one marked level "error" flags figures that cannot be true.
+ * Comparisons against a core field skip a blank one: validateRows already flags it as a core field not reported.
  * Comparisons against an optional field flag a blank one instead, so the check is not lost.
  * Checks that carry an explain code flag figures that are unusual but can be true: a licensee may explain them instead of correcting them. */
-function crossChecks(code: DatasetCode, r: Record<string, unknown>): (string | { message: string; explain: string })[] {
-  const out: (string | { message: string; explain: string })[] = [];
+type Check = string | { message: string; explain?: string; level?: "error" };
+function crossChecks(code: DatasetCode, r: Record<string, unknown>): Check[] {
+  const out: Check[] = [];
   if (code === "FEEDER") {
     if (r.band && !parseBand(r.band)) out.push(`Band "${r.band}" is not A–E.`);
-    if (has(r.nominatedMwh) && num(r.nominatedMwh) === 0 && num(r.deliveredMwh) > 0) out.push({ message: "Energy supplied against zero nomination.", explain: "ZERO_NOMINATION" });
+    // Energy cannot be supplied without being nominated, so this is an error: it cannot be explained, and staff cannot file it either.
+    if (num(r.deliveredMwh) > 0 && !(num(r.nominatedMwh) > 0)) out.push({ level: "error", message: has(r.nominatedMwh) ? `Energy supplied (${round(num(r.deliveredMwh))} MWh) against zero energy nominated. Enter the energy nominated.` : `Energy supplied (${round(num(r.deliveredMwh))} MWh) with energy nominated blank. Enter the energy nominated.` });
     if (num(r.nominatedMwh) > 0 && num(r.deliveredMwh) > num(r.nominatedMwh) * 1.05) out.push({ message: `Supplied ${round(num(r.deliveredMwh))} MWh exceeds nomination ${round(num(r.nominatedMwh))} MWh.`, explain: "SUPPLY_ABOVE_NOMINATION" });
     if (num(r.hoursPerDay) > 0 && has(r.deliveredMwh) && num(r.deliveredMwh) === 0) out.push({ message: "Hours of supply reported with zero energy supplied.", explain: "HOURS_WITHOUT_ENERGY" });
     if (has(r.faultTrips) && has(r.interruptions) && num(r.faultTrips) + num(r.plannedOutages) + num(r.loadShedding) + num(r.upstreamEvents) > num(r.interruptions)) out.push("Interruption causes add up to more than total interruptions.");

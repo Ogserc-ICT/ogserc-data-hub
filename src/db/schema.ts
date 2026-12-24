@@ -422,3 +422,55 @@ export type User = typeof users.$inferSelect;
 export type Submission = typeof submissions.$inferSelect;
 export type Hub = typeof hubs.$inferSelect;
 export type Feeder = typeof feeders.$inferSelect;
+
+// ---------------------------------------------------------------- messages
+
+export type MessageSide = "licensee" | "commission";
+
+/**
+ * A conversation between the Commission and one licensee, on one subject. Either side can start one. Every user of that
+ * licensee, and every Commission user, can read and reply to it. Closing it only marks it dealt with; a reply reopens it.
+ */
+export const messageThreads = pgTable(
+  "message_threads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    licenseeId: text("licensee_id").notNull().references(() => licensees.id),
+    subject: text("subject").notNull(),
+    status: text("status").$type<"open" | "closed">().notNull().default("open"),
+    startedBy: text("started_by").$type<MessageSide>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastMessageAt: timestamp("last_message_at", { withTimezone: true }).notNull().defaultNow(),
+    lastMessageBy: text("last_message_by").$type<MessageSide>().notNull(),
+  },
+  (t) => [index("message_threads_licensee").on(t.licenseeId, t.lastMessageAt), index("message_threads_last").on(t.lastMessageAt)],
+);
+
+/** Author name and side are stored as they were, so a message still reads correctly after the account is deleted. */
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    threadId: uuid("thread_id").notNull().references(() => messageThreads.id, { onDelete: "cascade" }),
+    authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
+    authorName: text("author_name").notNull(),
+    side: text("side").$type<MessageSide>().notNull(),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("messages_thread").on(t.threadId, t.createdAt)],
+);
+
+/** When each user last opened each thread; messages from others after this are unread for them. */
+export const messageReads = pgTable(
+  "message_reads",
+  {
+    threadId: uuid("thread_id").notNull().references(() => messageThreads.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.threadId, t.userId] })],
+);
+
+export type MessageThread = typeof messageThreads.$inferSelect;
+export type Message = typeof messages.$inferSelect;
