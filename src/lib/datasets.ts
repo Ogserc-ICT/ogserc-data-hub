@@ -408,7 +408,9 @@ const num = (v: unknown) => (typeof v === "number" ? v : 0);
 const has = (v: unknown) => typeof v === "number";
 const round = (v: number) => Math.round(v * 100) / 100;
 
-/** Checks that carry an explain code flag figures that are unusual but can be true: a licensee may explain them instead of correcting them. */
+/** Comparisons against a core field skip a blank one: validateRows already flags it as a core field not reported.
+ * Comparisons against an optional field flag a blank one instead, so the check is not lost.
+ * Checks that carry an explain code flag figures that are unusual but can be true: a licensee may explain them instead of correcting them. */
 function crossChecks(code: DatasetCode, r: Record<string, unknown>): (string | { message: string; explain: string })[] {
   const out: (string | { message: string; explain: string })[] = [];
   if (code === "FEEDER") {
@@ -420,6 +422,7 @@ function crossChecks(code: DatasetCode, r: Record<string, unknown>): (string | {
     if (has(r.minKv) && has(r.maxKv) && num(r.minKv) > num(r.maxKv)) out.push("Minimum voltage above maximum voltage.");
     if (has(r.peakLoadMw) && has(r.avgLoadMw) && num(r.avgLoadMw) > num(r.peakLoadMw)) out.push("Average load above peak load.");
     if (has(r.meteredBilled) && has(r.customersBilled) && num(r.meteredBilled) > num(r.customersBilled)) out.push("Metered customers billed exceed customers billed.");
+    if (num(r.meteredBilled) > 0 && !has(r.customersBilled)) out.push("Metered customers billed reported but customers billed is blank.");
     if (has(r.amountCollectedNgn) && has(r.amountBilledNgn) && num(r.amountBilledNgn) > 0 && num(r.amountCollectedNgn) > num(r.amountBilledNgn) * 1.25) out.push({ message: "Feeder collections exceed 125% of billing.", explain: "COLLECTIONS_ABOVE_BILLING" });
   }
   if (code === "REGISTER") {
@@ -428,6 +431,7 @@ function crossChecks(code: DatasetCode, r: Record<string, unknown>): (string | {
     if (r.tariffClass && !(TARIFF_CLASSES as readonly string[]).includes(String(r.tariffClass))) out.push(`Tariff class "${r.tariffClass}" is not NMD, MD1, MD2 or Mixed.`);
     if (norm(r.level) === "Fed" && !r.parent) out.push("Fed feeder has no parent injection point.");
     if (has(r.meteredCustomers) && has(r.customers) && num(r.meteredCustomers) > num(r.customers)) out.push("Metered customers exceed customers connected.");
+    if (num(r.meteredCustomers) > 0 && !has(r.customers)) out.push("Metered customers reported but customers connected is blank.");
   }
   if (code === "COMMERCIAL") {
     const billed = num(r.billedKwhMeteredMd) + num(r.billedKwhMeteredNmd) + num(r.billedKwhUnmeteredMd) + num(r.billedKwhUnmeteredNmd);
@@ -439,6 +443,7 @@ function crossChecks(code: DatasetCode, r: Record<string, unknown>): (string | {
     if (has(r.arrearsNgn) && num(r.arrearsNgn) > coll) out.push("Arrears recovered exceed total collections.");
     if (billed > 0 && billedNgn === 0) out.push("Energy billed with zero amount billed.");
     if (has(r.complaintsResolved) && has(r.complaintsReceived) && num(r.complaintsResolved) > num(r.complaintsReceived)) out.push({ message: "Complaints resolved exceed complaints received.", explain: "RESOLVED_ABOVE_RECEIVED" });
+    if (num(r.complaintsResolved) > 0 && !has(r.complaintsReceived)) out.push("Complaints resolved reported but complaints received is blank.");
   }
   if (code === "COMPLAINTS") {
     if (num(r.resolved) > num(r.received)) out.push({ message: "Resolved exceeds received (carry-over must be explained).", explain: "RESOLVED_ABOVE_RECEIVED" });
