@@ -16,6 +16,12 @@ export const hubKey = (s: unknown) => looseKey(s);
 export const feederId = (lic: string, name: string) => `${lic}:${looseKey(name)}`;
 export const COMMISSION_FILER = "ogserc";
 
+/** A filing the Hub refuses on purpose: its message is written for the filer. Any other error is the Hub's own fault. */
+export class FilingRefused extends Error {}
+/** What to tell the filer when filing fails. Database and other internal errors are kept from them (they stay in the audit log). */
+export const filingErrorMessage = (e: unknown) =>
+  e instanceof FilingRefused ? e.message : "The return could not be filed because of a problem in the Hub. It is kept as staged: try again later, or contact the Commission if it happens again.";
+
 // ---------------------------------------------------------------- lookups
 
 /** Finds a licensee from a code or name as written in a workbook ("IBEDC", "IBEDC (Ogun Region)", "Ikeja Electric"). */
@@ -156,10 +162,10 @@ export async function commit(submissionId: string, { byLicensee = false, explana
   const settings = await getSettings();
   return db.transaction(async (tx) => {
     const [s] = await tx.select().from(schema.submissions).where(eq(schema.submissions.id, submissionId)).for("update");
-    if (!s || s.status !== "staged") throw new Error("Only a staged submission can be confirmed.");
+    if (!s || s.status !== "staged") throw new FilingRefused("Only a staged submission can be confirmed.");
     const issues = applyExplanations(s.issues, explanations);
     const blocking = blockingIssues(issues, byLicensee).length;
-    if (blocking) throw new Error(`Not submitted: ${byLicensee ? heldBack(issues) : `${flags(blocking)} to correct`}. Correct the workbook and upload it again.`);
+    if (blocking) throw new FilingRefused(`Not submitted: ${byLicensee ? heldBack(issues) : `${flags(blocking)} to correct`}. Correct the workbook and upload it again.`);
     const lic = s.licenseeId;
     const filer = lic ?? COMMISSION_FILER;
     const rows = s.rows as Row[];
@@ -199,7 +205,7 @@ export async function commit(submissionId: string, { byLicensee = false, explana
         }
         // Checked against a Feeder List from the same workbook that has since been discarded: stop rather than drop figures.
         const lost = s.partial ? 0 : rows.filter((r) => !idx.find(r)).length;
-        if (lost) throw new Error(`Not submitted: ${lost} row(s) name feeders that are not in the register. Upload the workbook again with its Feeder List.`);
+        if (lost) throw new FilingRefused(`Not submitted: ${lost} row(s) name feeders that are not in the register. Upload the workbook again with its Feeder List.`);
         const core = ["hoursPerDay", "deliveredMwh", "nominatedMwh", "interruptions"];
         const vals = rows.map((r) => {
           const f = idx.find(r); if (!f) return null;
