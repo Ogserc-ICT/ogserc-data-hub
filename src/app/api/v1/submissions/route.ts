@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { apiAuth } from "@/lib/apikey";
 import { DATASETS, isDataset } from "@/lib/datasets";
-import { commit, stage } from "@/lib/ingest/commit";
+import { FilingRefused, commit, filingErrorMessage, stage } from "@/lib/ingest/commit";
 import { applyExplanations, blockingIssues, countIssues, explained, heldBack } from "@/lib/issues";
 import { recentPeriods } from "@/lib/periods";
 import { audit } from "@/lib/audit";
@@ -41,19 +41,23 @@ export async function POST(req: Request) {
   // Keep the explanations with the staged return, so a person confirming it later in the Hub sees them.
   if (explained(issues).length) await db.update(schema.submissions).set({ issues }).where(eq(schema.submissions.id, id));
   const blocking = blockingIssues(issues, true).length;
-  let failed: string | null = null;
+  let failed: { message: string; refused: boolean; error: string } | null = null;
   if (b.confirm !== false && !blocking) {
     try { superseded = (await commit(id, { byLicensee: true, explanations })).superseded; status = "received"; }
-    catch (e) { failed = e instanceof Error ? e.message : "The return could not be filed."; }
+    catch (e) {
+      failed = { message: filingErrorMessage(e), refused: e instanceof FilingRefused, error: e instanceof Error ? e.message : String(e) };
+      if (!failed.refused) console.error(`API filing of submission ${id} failed`, e);
+    }
   }
   const { errors, warnings } = countIssues(s.issues);
   await audit({
     action: "submission.api_filed", actor: { apiKeyId: auth.keyId, keyLabel: auth.keyLabel, licenseeId: lic.id }, target: { type: "submission", id },
-    summary: `${status === "received" ? "Filed" : "Staged"} ${b.dataset} for ${s.periods.join(", ")} through the API, ${s.rowCount} rows${blocking ? `, ${heldBack(issues)}` : ""}${failed ? `; filing failed: ${failed}` : ""}`,
-    details: { dataset: b.dataset, rows: s.rowCount, status, errors, warnings, superseded, ...(failed ? { failed } : {}), ...(explained(issues).length ? { explanations: Object.fromEntries(explained(issues).map((i) => [i.explain, i.explanation])) } : {}) },
+    summary: `${status === "received" ? "Filed" : "Staged"} ${b.dataset} for ${s.periods.join(", ")} through the API, ${s.rowCount} rows${blocking ? `, ${heldBack(issues)}` : ""}${failed ? `; filing failed: ${failed.message}` : ""}`,
+    details: { dataset: b.dataset, rows: s.rowCount, status, errors, warnings, superseded, ...(failed ? { failed: failed.error } : {}), ...(explained(issues).length ? { explanations: Object.fromEntries(explained(issues).map((i) => [i.explain, i.explanation])) } : {}) },
   });
   const level = (l: string) => issues.filter((i) => i.level === l);
-  if (failed) return Response.json({ id, status, message: failed, periods: s.periods, rows: s.rowCount, errors: level("error"), warnings: level("warning"), notices: level("info") }, { status: 422 });
+  // Refused on purpose: the filer can act on it (422). Anything else is the Hub's fault (500), and the return stays staged.
+  if (failed) return Response.json({ id, status, message: failed.message, periods: s.periods, rows: s.rowCount, errors: level("error"), warnings: level("warning"), notices: level("info") }, { status: failed.refused ? 422 : 500 });
   return Response.json({
     id, status, ...(blocking ? { message: `Not filed: ${heldBack(issues)}. Correct every error and warning listed and send the return again. A warning with an \"explain\" code may be explained instead, under \"explanations\".` } : {}),
     periods: s.periods, rows: s.rowCount, errors: level("error"), warnings: level("warning"), notices: level("info"),

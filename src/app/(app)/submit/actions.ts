@@ -7,7 +7,7 @@ import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { DATASETS } from "@/lib/datasets";
 import { parseWorkbook } from "@/lib/ingest/parsers";
-import { commit, resolveLicensee, stage } from "@/lib/ingest/commit";
+import { FilingRefused, commit, filingErrorMessage, resolveLicensee, stage } from "@/lib/ingest/commit";
 import { recentPeriods } from "@/lib/periods";
 import { audit } from "@/lib/audit";
 import { MIN_EXPLANATION, applyExplanations, blockingIssues, countIssues, explained, flags, heldBack, mustCorrect } from "@/lib/issues";
@@ -97,8 +97,8 @@ export async function confirmSubmission(_: ConfirmState, form: FormData): Promis
   try {
     // Checked before anything is filed, so a blocked return does not file its workbook's register on its own.
     const blocking = blockingIssues(issues, byLicensee).length;
-    if (blocking && byLicensee && !mustCorrect(issues).length) throw new Error(`Not submitted: ${heldBack(issues)}. Explain each flag in at least ${MIN_EXPLANATION} characters, or correct the workbook and upload it again.`);
-    if (blocking) throw new Error(`Not submitted: ${byLicensee ? heldBack(issues) : `${flags(blocking)} to correct`}. Correct the workbook and upload it again.`);
+    if (blocking && byLicensee && !mustCorrect(issues).length) throw new FilingRefused(`Not submitted: ${heldBack(issues)}. Explain each flag in at least ${MIN_EXPLANATION} characters, or correct the workbook and upload it again.`);
+    if (blocking) throw new FilingRefused(`Not submitted: ${byLicensee ? heldBack(issues) : `${flags(blocking)} to correct`}. Correct the workbook and upload it again.`);
     if (s.dataset !== "REGISTER" && s.dataset !== "GENREG") {
       // File the registers staged from the same workbook first, so the return's new feeders and plants exist.
       const sameUpload = s.uploadId
@@ -108,7 +108,7 @@ export async function confirmSubmission(_: ConfirmState, form: FormData): Promis
       // The feeder return was checked against this Feeder List; without it, the figures of new feeders would be lost.
       if (byLicensee && s.dataset === "FEEDER") {
         const n = registers.reduce((a, x) => a + blockingIssues(x.issues, true).length, 0);
-        if (n) throw new Error(`Not submitted: the Feeder List in the same workbook has ${flags(n)} to correct. Correct the workbook and upload it again.`);
+        if (n) throw new FilingRefused(`Not submitted: the Feeder List in the same workbook has ${flags(n)} to correct. Correct the workbook and upload it again.`);
       }
       for (const reg of registers)
         if (!blockingIssues(reg.issues, byLicensee).length) {
@@ -123,7 +123,7 @@ export async function confirmSubmission(_: ConfirmState, form: FormData): Promis
     return { done: `Filed ${r.rows.toLocaleString("en-GB")} rows for ${r.periods.length} month${r.periods.length > 1 ? "s" : ""}.${nExplained ? " The Commission will review your explanation." : ""}` };
   } catch (e) {
     await audit({ action: "submission.file_failed", actor: user, licenseeId: s.licenseeId, target: { type: "submission", id }, summary: `Could not file ${describe(s)}`, details: { error: e instanceof Error ? e.message : String(e) } });
-    return { error: e instanceof Error ? e.message : "The submission could not be filed." };
+    return { error: filingErrorMessage(e) };
   }
 }
 
