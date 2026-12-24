@@ -1,8 +1,11 @@
 "use client";
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { NO_ACTIVITY_HEADER } from "@/lib/activity";
 
-export type NavGroup = { label: string; items: { href: string; label: string; icon: keyof typeof ICONS }[] };
+/** badge: "messages" shows the count of unread conversations next to the link. */
+export type NavGroup = { label: string; items: { href: string; label: string; icon: keyof typeof ICONS; badge?: "messages" }[] };
 
 // Stroke icons drawn on a 24px grid; they inherit the link colour.
 const ICONS = {
@@ -17,11 +20,32 @@ const ICONS = {
   zap: <path d="M13 2 3 14h9l-1 8 10-12h-9z" />,
   trend: <><path d="m22 7-8.5 8.5-5-5L2 17" /><path d="M16 7h6v6" /></>,
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  message: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
   shield: <><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="m9 12 2 2 4-4" /></>,
   settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></>,
 };
 
-export default function Tabs({ groups }: { groups: NavGroup[] }) {
+/** Unread conversations, from the server at each page load, then checked every 30 seconds while the tab is visible. */
+function useUnread(initial: number) {
+  const [n, setN] = useState(initial);
+  useEffect(() => setN(initial), [initial]);
+  useEffect(() => {
+    const check = async () => {
+      if (document.hidden) return;
+      try {
+        const r = await fetch("/api/messages/unread", { cache: "no-store", headers: { [NO_ACTIVITY_HEADER]: "1" } });
+        if (r.ok) setN(((await r.json()) as { unread: number }).unread);
+      } catch { /* try again next time */ }
+    };
+    const id = window.setInterval(check, 30_000);
+    document.addEventListener("visibilitychange", check);
+    return () => { window.clearInterval(id); document.removeEventListener("visibilitychange", check); };
+  }, []);
+  return n;
+}
+
+export default function Tabs({ groups, unread = 0 }: { groups: NavGroup[]; unread?: number }) {
+  const unreadNow = useUnread(unread);
   const path = usePathname();
   const params = useSearchParams();
   const period = params.get("period");
@@ -40,6 +64,7 @@ export default function Tabs({ groups }: { groups: NavGroup[] }) {
               <Link key={t.href} href={period && t.href !== "/report" ? `${t.href}?period=${period}` : t.href} aria-current={active ? "page" : undefined}>
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICONS[t.icon]}</svg>
                 {t.label}
+                {t.badge === "messages" && unreadNow > 0 && <span className="nav-badge" aria-label={`${unreadNow} unread`}>{unreadNow > 99 ? "99+" : unreadNow}</span>}
               </Link>
             );
           })}

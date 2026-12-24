@@ -30,7 +30,15 @@ Column headings, licensee codes (IBEDC, IE, EKEDP, GPDN, CCETC, OPP, NDPHC), bus
   - A licensee cannot submit a return until every flag (error or warning) is corrected, whether by upload or API. Flags on figures that can be true (an `explain` code in `crossChecks`, `src/lib/datasets.ts`) may be explained in writing instead; the explanation is kept with the flag and the return shows as Flagged until the Commission accepts or queries it. The Hub lists each flag with the rows affected, on screen and as a CSV. A flagged Feeder List also holds back the feeder return in the same workbook.
   - Commission staff can file a return that has warnings (for example, where a flagged figure is confirmed as correct), but not one with errors.
   - Notices (such as a new feeder being registered) need no correction.
+  - Energy supplied against a zero or blank energy nominated is an error: it cannot be explained, and Commission staff cannot file it either.
 - **Partial returns:** files that carry only some fields (the SBT monthly-hours sheet, the technical-data sheets) merge into the filed figures instead of replacing them.
+
+**Messages**
+- Licensees and the Commission write to each other in the Hub instead of by email. Each conversation is with one licensee, on one subject; either side can start one, and every user of that licensee and every Commission user can read and reply.
+- Unread conversations show as a count beside Messages in the menu. A conversation can be closed when dealt with; a reply reopens it. Messages are recorded in the audit log (subject only).
+
+**Sign-in**
+- A session ends after 4 minutes without activity (`IDLE_MINUTES` in `src/lib/session.ts`), with a 30-second warning first. Activity in any open tab counts. Sessions also end 12 hours after sign-in.
 
 **Monitoring**
 - **Market overview and returns compliance.**
@@ -95,6 +103,8 @@ The ID Register sets every feeder's OGSERC Feeder ID (OGF-…) and keeps earlier
 2. Add Postgres (Neon) from the Vercel Marketplace.
 3. Set `AUTH_SECRET`, `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD`.
 4. From your machine, against the production `DATABASE_URL`, run `npm run db:push`, then `npm run seed` and the imports.
+
+On an existing database, apply new tables with the SQL in `scripts/` before deploying the code that uses them (for messages, `scripts/add-messages.sql`).
 
 Uploads accept files up to 4 MB (Vercel rejects requests over 4.5 MB). Split larger workbooks by month.
 

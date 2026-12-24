@@ -31,6 +31,7 @@ function targetLink(type: string | null, id: string | null) {
   if (!type || !id) return null;
   if (type === "submission") return <Link href={`/submissions/${id}`}>Open submission</Link>;
   if (type === "referral") return <Link href={`/sbt/referral/${id}`}>Open referral</Link>;
+  if (type === "message_thread") return <Link href={`/messages/${id}`}>Open conversation</Link>;
   return null;
 }
 

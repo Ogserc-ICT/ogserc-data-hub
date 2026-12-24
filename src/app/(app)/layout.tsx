@@ -7,7 +7,10 @@ import { defaultPeriod, isPeriod, recentPeriods } from "@/lib/periods";
 import { db, schema } from "@/db";
 import { logout } from "../login/actions";
 import PeriodSelectClient from "./PeriodSelectClient";
+import IdleLogout from "./IdleLogout";
 import SideMenu from "./SideMenu";
+import { IDLE_MINUTES } from "@/lib/session";
+import { unreadSummary } from "@/lib/messages";
 import Tabs, { type NavGroup } from "./Tabs";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +18,8 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
   const lic = user.lic ? await db.query.licensees.findFirst({ where: eq(schema.licensees.id, user.lic) }) : null;
+  // The badge is a convenience: if messages cannot be counted, show none rather than fail every page.
+  const unread = user.mcp ? 0 : await unreadSummary(user).then((s) => s.unread, (e) => { console.error("unread count failed", e); return 0; });
   const periods = recentPeriods();
   const c = (await cookies()).get("ogserc_period")?.value;
   const period = isPeriod(c) && periods.includes(c) ? c : defaultPeriod();
@@ -24,6 +29,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       { href: "/", label: user.isCommission ? "Market overview" : "Overview", icon: "grid" },
       { href: "/submit", label: "Submit data", icon: "upload" },
       { href: "/submissions", label: "Submissions", icon: "inbox" },
+      { href: "/messages", label: "Messages", icon: "message", badge: "messages" },
       { href: "/feeders", label: "Feeder register", icon: "list" },
       { href: "/data", label: "Data", icon: "table" },
       { href: "/standards", label: "Data standards", icon: "book" },
@@ -44,6 +50,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const today = new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "Africa/Lagos" }).replace(/ /g, "-");
   return (
     <div className="shell">
+      <IdleLogout minutes={IDLE_MINUTES} />
       <SideMenu brand={
         <Link href="/" className="side-brand plain">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -51,7 +58,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <span><b>Data Hub</b><small>Regulatory returns</small></span>
         </Link>
       }>
-        {groups.length > 0 && <Suspense><Tabs groups={groups} /></Suspense>}
+        {groups.length > 0 && <Suspense><Tabs groups={groups} unread={unread} /></Suspense>}
         <div className="side-user">
           <div className="side-who">
             <span className="avatar" aria-hidden="true">{user.name.trim().charAt(0).toUpperCase()}</span>

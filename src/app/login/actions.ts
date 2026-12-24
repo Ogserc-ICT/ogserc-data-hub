@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { db, schema } from "@/db";
-import { SESSION_COOKIE } from "@/lib/session";
+import { IDLE_MINUTES, SESSION_COOKIE } from "@/lib/session";
 import { accessBlock, currentUser, startSession } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { clearEmail, lockedFor, recordFailure } from "@/lib/throttle";
@@ -56,4 +56,12 @@ export async function logout() {
   if (me) await audit({ action: "auth.logout", actor: me, summary: `${me.name} signed out` });
   (await cookies()).delete(SESSION_COOKIE);
   redirect("/login");
+}
+
+/** Called by the browser's idle timer (IdleLogout.tsx) after IDLE_MINUTES without activity. */
+export async function idleLogout() {
+  const me = await currentUser();
+  if (me) await audit({ action: "auth.logout", actor: me, summary: `${me.name} was signed out after ${IDLE_MINUTES} minutes without activity`, details: { reason: "idle" } });
+  (await cookies()).delete(SESSION_COOKIE);
+  redirect("/login?idle=1");
 }
